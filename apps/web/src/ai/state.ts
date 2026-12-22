@@ -1,21 +1,33 @@
+import type { AiProvider } from '@socket-tester/schema';
 import { create } from 'zustand';
 import { type Settings, useSettings } from '../lib/settings.ts';
+import type { Model } from './ask.ts';
 
-interface AiState {
-  /** Only here, in the memory of this tab. It is never saved, not even in the browser. */
-  key: string | null;
+export interface Account {
+  key: string;
+  /** What this key can use. Empty when the provider does not say it. */
+  models: Model[];
   tokens: number;
 }
 
-export const useAi = create<AiState>()(() => ({ key: null, tokens: 0 }));
+/** Only here, in the memory of this tab. The keys are never saved, not even in the browser. */
+export const useAccounts = create<Partial<Record<AiProvider, Account>>>()(() => ({}));
 
-export const setKey = (key: string | null) => useAi.setState({ key, tokens: 0 });
-export const addTokens = (tokens: number) => useAi.setState((state) => ({ tokens: state.tokens + tokens }));
+export const addKey = (provider: AiProvider, key: string, models: Model[]) =>
+  useAccounts.setState({ [provider]: { key, models, tokens: 0 } });
+export const removeKey = (provider: AiProvider) => useAccounts.setState({ [provider]: undefined });
+export const addTokens = (provider: AiProvider, tokens: number) =>
+  useAccounts.setState((all) => {
+    const account = all[provider];
+    return account ? { [provider]: { ...account, tokens: account.tokens + tokens } } : {};
+  });
 
-const isReady = ({ aiProvider, localModel }: Settings, key: string | null) =>
-  aiProvider === 'claude' ? key !== null : localModel.trim() !== '';
+export const chosenModel = ({ aiProvider, aiModels, localModel }: Settings) =>
+  (aiProvider === 'local' ? localModel : aiModels[aiProvider]) ?? '';
 
 export function useAiReady(): boolean {
-  const key = useAi((state) => state.key);
-  return useSettings((settings) => isReady(settings, key));
+  const provider = useSettings((settings) => settings.aiProvider);
+  const hasModel = useSettings((settings) => chosenModel(settings) !== '');
+  const hasKey = useAccounts((all) => provider === 'local' || all[provider] !== undefined);
+  return hasModel && hasKey;
 }

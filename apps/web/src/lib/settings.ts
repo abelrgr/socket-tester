@@ -1,3 +1,4 @@
+import type { AiProvider } from '@socket-tester/schema';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
@@ -7,8 +8,6 @@ export type Theme = (typeof THEMES)[number];
 export type Mode = (typeof MODES)[number];
 export type Language = 'en' | 'es';
 export type TimeStyle = 'clock' | 'gap';
-
-export const DEFAULT_MODEL = 'claude-opus-5-6';
 
 export interface Settings {
   theme: Theme;
@@ -22,9 +21,10 @@ export interface Settings {
   timeoutMs: number;
   /** The environment new connections take their variables from. */
   environment: string | null;
-  aiProvider: 'claude' | 'local';
-  aiModel: string;
-  /** Ollama. The model is empty until one is chosen, and then there is no AI. */
+  aiProvider: AiProvider | 'local';
+  /** The one chosen for each provider. Without one there is no AI. */
+  aiModels: Partial<Record<AiProvider, string>>;
+  /** Ollama. The model is empty until one is chosen. */
   localAddress: string;
   localModel: string;
   /** Saved connection each open session came from. */
@@ -47,7 +47,7 @@ export const useSettings = create<Settings>()(
       timeoutMs: 10_000,
       environment: null,
       aiProvider: 'claude',
-      aiModel: DEFAULT_MODEL,
+      aiModels: { claude: 'claude-opus-5-6' },
       localAddress: 'http://localhost:11434',
       localModel: '',
       origins: {},

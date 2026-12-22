@@ -6,11 +6,13 @@ import { useSettings } from '../lib/settings.ts';
 import { formatClock, formatMs, formatNumber, formatSize, type Translate, useText } from '../lib/text.ts';
 import { Button } from '../ui/button.tsx';
 
+/** The columns depend on the room the table has, not on the window: the panels at its sides also take room. */
 const COLUMNS =
-  'grid grid-cols-[64px_112px_80px_minmax(200px,1fr)_72px_84px] items-center gap-x-3 px-3 max-sm:grid-cols-[96px_64px_minmax(0,1fr)] max-sm:gap-x-2';
+  'grid grid-cols-[64px_112px_80px_minmax(0,1fr)_72px_84px] items-center gap-x-3 px-3 @max-[760px]:grid-cols-[112px_80px_minmax(0,1fr)_72px] @max-[560px]:grid-cols-[96px_64px_minmax(0,1fr)] @max-[560px]:gap-x-2';
 
-/** On a phone there is only room for the time, the direction and the message. */
-const WIDE_ONLY = 'max-sm:hidden';
+/** The first to go when there is less room, so the message can still be read. Its details show them. */
+const WIDE_ONLY = '@max-[760px]:hidden';
+const NOT_ON_A_PHONE = '@max-[560px]:hidden';
 
 export function MessageTable({
   list,
@@ -73,7 +75,7 @@ export function MessageTable({
   };
 
   return (
-    <div className="relative flex min-h-[220px] flex-1 flex-col max-lg:h-[420px] max-lg:flex-none">
+    <div className="@container relative flex min-h-[220px] flex-1 flex-col max-lg:h-[420px] max-lg:flex-none">
       <div
         ref={scroller}
         role="grid"
@@ -85,7 +87,7 @@ export function MessageTable({
         onScroll={onScroll}
         onKeyDown={onKeyDown}
       >
-        <div role="rowgroup" className="sticky top-0 z-1 sm:min-w-[680px] border-b border-line bg-page">
+        <div role="rowgroup" className="sticky top-0 z-1 border-b border-line bg-page">
           <div role="row" tabIndex={-1} className={`${COLUMNS} h-8 text-xs font-medium text-mute`}>
             {[t('No.'), t('Time'), t('Direction'), t('Message')].map((name) => (
               <span
@@ -97,7 +99,7 @@ export function MessageTable({
                 {name}
               </span>
             ))}
-            <span role="columnheader" tabIndex={-1} className={`text-right ${WIDE_ONLY}`}>
+            <span role="columnheader" tabIndex={-1} className={`text-right ${NOT_ON_A_PHONE}`}>
               {t('Size')}
             </span>
             <span role="columnheader" tabIndex={-1} className={`text-right ${WIDE_ONLY}`}>
@@ -105,7 +107,7 @@ export function MessageTable({
             </span>
           </div>
         </div>
-        <div role="rowgroup" className="relative sm:min-w-[680px]" style={{ height: rows.getTotalSize() }}>
+        <div role="rowgroup" className="relative" style={{ height: rows.getTotalSize() }}>
           {rows.getVirtualItems().map(({ index, start }) => {
             const message = shown[index];
             if (!message) return null;
@@ -211,7 +213,7 @@ function Row({
         {message.ack && <span className="font-sans text-mute">{t('acknowledged')} </span>}
         <span className={type ? 'text-mute' : ''}>{rest}</span>
       </span>
-      <span role="gridcell" className={`text-right ${WIDE_ONLY}`}>
+      <span role="gridcell" className={`text-right ${NOT_ON_A_PHONE}`}>
         {isSystem ? '' : formatSize(message.size)}
       </span>
       <span role="gridcell" className={`text-right ${WIDE_ONLY}`}>

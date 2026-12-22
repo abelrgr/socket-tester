@@ -1,7 +1,7 @@
 import { editor, expect, rows, startTestServer, test } from './app.ts';
 
 test('orders: watch, filter, compare and send', async ({ inside: page, app }) => {
-  await startTestServer(page, app, 'Orders feed');
+  await startTestServer(page, app, 'Orders feed', '10');
   await expect(rows(page).filter({ hasText: 'order.updated' }).first()).toBeVisible();
   await expect(page.getByText(/Round trip p50/)).toBeVisible();
 
@@ -38,7 +38,7 @@ test('orders: watch, filter, compare and send', async ({ inside: page, app }) =>
 });
 
 test('a drag over the timeline keeps one stretch of time', async ({ inside: page, app }) => {
-  await startTestServer(page, app, 'Orders feed');
+  await startTestServer(page, app, 'Orders feed', '10');
   await expect(rows(page).nth(10)).toBeVisible();
   const box = await page.getByRole('img', { name: /Bytes sent/ }).boundingBox();
   if (!box) throw new Error('no timeline');
@@ -49,6 +49,45 @@ test('a drag over the timeline keeps one stretch of time', async ({ inside: page
   await expect(page.getByText('No message matches the filter.')).toBeVisible();
   await page.getByRole('button', { name: 'Show all times' }).click();
   await expect(rows(page).nth(10)).toBeVisible();
+});
+
+test('test servers start at a pace that can be read', async ({ inside: page, app }) => {
+  await page.goto(`${app.url}/test-servers`);
+  const pace = page.getByRole('group', { name: 'Messages per second' });
+  await expect(pace.getByRole('radio', { name: '1', exact: true })).toBeChecked();
+  await pace.getByText('10', { exact: true }).click();
+  await expect(pace.getByRole('radio', { name: '10', exact: true })).toBeChecked();
+  await page.getByRole('button', { name: 'Start and connect' }).click();
+  await expect(page.getByTitle(/rate=10$/)).toBeVisible();
+});
+
+test('the messages fit in a narrow window', async ({ inside: page, app }) => {
+  await startTestServer(page, app, 'Orders feed', '10');
+  await expect(rows(page).nth(5)).toBeVisible();
+  const columns = page.getByRole('grid', { name: 'Messages' }).getByRole('columnheader');
+  const all = ['No.', 'Time', 'Direction', 'Message', 'Size', 'Round trip'];
+  const look = async (width: number) => {
+    await page.setViewportSize({ width, height: 900 });
+    const hidden = await page
+      .getByRole('grid', { name: 'Messages' })
+      .evaluate((grid) => grid.scrollWidth - grid.clientWidth);
+    expect(hidden, `${width} px`).toBe(0);
+    const message = await columns.filter({ hasText: 'Message' }).boundingBox();
+    expect(message?.width, `${width} px`).toBeGreaterThan(180);
+    return columns.filter({ visible: true }).allTextContents();
+  };
+  expect(await look(1440)).toEqual(all);
+  expect(await look(640)).toEqual(['Time', 'Direction', 'Message', 'Size']);
+  expect(await look(390)).toEqual(['Time', 'Direction', 'Message']);
+  for (const width of [560, 700, 800, 1024, 1100, 1280]) await look(width);
+
+  // What the narrow table leaves out is in the details, which also take room from it.
+  await page.getByLabel('Filter messages').fill('type:subscribed');
+  await rows(page).filter({ hasText: 'subscribed' }).click();
+  await expect(page.getByRole('complementary', { name: 'Selected message' })).toContainText(
+    / B · Round trip .* ms/,
+  );
+  for (const width of [640, 1024, 1280, 1440]) await look(width);
 });
 
 test('chat: events with acknowledgement', async ({ inside: page, app }) => {
@@ -78,7 +117,7 @@ test('greenhouse: topics with their last value, and publish', async ({ inside: p
 });
 
 test('notifications: only receives', async ({ inside: page, app }) => {
-  await startTestServer(page, app, 'Notifications');
+  await startTestServer(page, app, 'Notifications', '10');
   await expect(rows(page).filter({ hasText: 'payment.received' }).first()).toBeVisible();
   await expect(page.getByText('SSE only receives. There is nothing to send.')).toBeVisible();
 });

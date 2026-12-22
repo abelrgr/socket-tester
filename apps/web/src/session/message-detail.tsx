@@ -1,7 +1,7 @@
 import type { MessageRecord } from '@socket-tester/schema';
 import { type ReactNode, useMemo, useState } from 'react';
 import { bodyOf, type MessageList, summaryOf } from '../lib/messages.ts';
-import { formatClock, formatSize, useText } from '../lib/text.ts';
+import { formatClock, formatMs, formatSize, useText } from '../lib/text.ts';
 
 import { Choice, CopyButton } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
@@ -58,6 +58,12 @@ export function MessageDetail({
         <div className="min-w-0 flex-1">
           <h2 className="m-0 truncate text-base font-semibold">{name}</h2>
           <p className="m-0 text-sm text-mute">{heading}</p>
+          {!isSystem && (
+            <p className="m-0 text-sm text-mute">
+              {formatSize(message.size)}
+              {message.rttMs !== undefined && ` · ${t('Round trip')} ${formatMs(message.rttMs)}`}
+            </p>
+          )}
         </div>
         <button
           type="button"

@@ -16,7 +16,7 @@ export function TestServers() {
   const navigate = useNavigate();
   const [servers, setServers] = useState<TestServer[]>([]);
   const [chosen, setChosen] = useState('orders');
-  const [rate, setRate] = useState<Rate>('10');
+  const [rate, setRate] = useState<Rate>('1');
   const [fault, setFault] = useState<Fault>('none');
   const load = useAction(async () => setServers(await api.testServers()));
   useEffect(() => {
@@ -27,7 +27,7 @@ export function TestServers() {
   const hasRate = server?.id !== 'echo' && server?.id !== 'billing';
   const hasFault = server?.id !== 'billing';
   const address = server
-    ? withOptions(server.config.url, hasRate ? rate : '10', hasFault ? fault : 'none')
+    ? withOptions(server.config.url, hasRate ? rate : '1', hasFault ? fault : 'none')
     : '';
   const start = useAction(async () => {
     if (!server) return;
@@ -155,6 +155,6 @@ export function TestServers() {
 }
 
 function withOptions(address: string, rate: string, fault: string): string {
-  const extra = [rate !== '10' && `rate=${rate}`, fault !== 'none' && `fault=${fault}`].filter(Boolean);
+  const extra = [rate !== '1' && `rate=${rate}`, fault !== 'none' && `fault=${fault}`].filter(Boolean);
   return extra.length === 0 ? address : `${address}${address.includes('?') ? '&' : '?'}${extra.join('&')}`;
 }

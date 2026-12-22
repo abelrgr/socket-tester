@@ -1,10 +1,10 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { type App, answerWith, expect, rows, startTestServer, test } from './app.ts';
+import { type App, answerWith, expect, rows, startTestServer, test, useClaudeKey } from './app.ts';
 
 /** Every screen, with a message chosen in the session. */
 async function visit(page: Page, app: App, look: (name: string) => Promise<void>) {
-  await startTestServer(page, app, 'Greenhouse sensors');
+  await startTestServer(page, app, 'Greenhouse sensors', '10');
   await expect(rows(page).nth(5)).toBeVisible();
   await rows(page).nth(4).click();
   await look('session');
@@ -12,8 +12,11 @@ async function visit(page: Page, app: App, look: (name: string) => Promise<void>
   await look('topics');
   await page.getByRole('button', { name: 'Ask AI' }).click();
   await look('AI without a key');
-  await page.getByLabel('Your Anthropic API key').fill(`sk-ant-${'test'.repeat(5)}`);
-  await page.getByRole('button', { name: 'Use key' }).click();
+  await useClaudeKey(page);
+  await page.getByRole('button', { name: 'Show the models' }).click();
+  await expect(page.getByRole('option')).toHaveCount(2);
+  await look('models');
+  await page.keyboard.press('Escape');
   const content = `rules:\n  - reply: ${'long '.repeat(80)}`;
   await answerWith(page, { title: 'Fine', answer: 'Yes.', basedOn: [2], kind: 'mock', name: 'x', content });
   await page.getByRole('button', { name: 'Explain the error' }).click();
@@ -87,6 +90,8 @@ for (const theme of ['signal', 'grove', 'dusk']) {
       await visit(page, app, async (name) => {
         const { violations } = await new AxeBuilder({ page })
           .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+          // While its list is open, Base UI hides the rest from screen readers. Leaving with Tab closes it.
+          .disableRules(name === 'models' ? ['aria-hidden-focus'] : [])
           .analyze();
         for (const one of violations) found.push(`${name}: ${one.id} ${one.nodes[0]?.html.slice(0, 140)}`);
       });

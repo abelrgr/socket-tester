@@ -741,20 +741,15 @@ export const es: Record<string, string> = {
   'Broken messages sent: {n}': 'Mensajes rotos enviados: {n}',
   'Messages sent: {n}': 'Mensajes enviados: {n}',
   'Make a mock server': 'Crear servidor simulado',
+  Access: 'Acceso',
   Provider: 'Proveedor',
   'AI stays off until you add a key or choose a local model.':
     'La IA está apagada hasta que pongas una clave o elijas un modelo local.',
-  'Local model': 'Modelo local',
-  'There is a key, only in this tab.': 'Hay una clave, solo en esta pestaña.',
   'Remove key': 'Quitar clave',
   Model: 'Modelo',
-  'You can type another one. Anthropic keeps what is sent to this one for 30 days.':
-    'Puedes escribir otro. Anthropic guarda 30 días lo que se envía a este.',
   'Address of Ollama': 'Dirección de Ollama',
   'On this computer. No key needed, and nothing leaves it.':
     'En este equipo. No necesita clave y nada sale de él.',
-  'One that you already downloaded, as "ollama list" shows it.':
-    'Uno que ya hayas descargado, tal como lo muestra "ollama list".',
   'Hide secrets before sending': 'Ocultar secretos antes de enviar',
   'Tokens, passwords and secret variables.': 'Tokens, contraseñas y variables secretas.',
   Always: 'Siempre',
@@ -768,8 +763,6 @@ export const es: Record<string, string> = {
   'Add your key to use AI': 'Pon tu clave para usar la IA',
   'It can explain errors, write scenarios, build mocks and draft messages from this session. The rest of the app works without it.':
     'Puede explicar errores, escribir escenarios, crear servidores simulados y preparar mensajes a partir de esta sesión. El resto de la app funciona sin ella.',
-  'Use a local model instead': 'Usar mejor un modelo local',
-  'Use Claude with a key': 'Usar Claude con una clave',
   'Explain the error': 'Explicar el error',
   'Write a test': 'Escribir una prueba',
   'Build a mock': 'Crear un simulado',
@@ -778,7 +771,6 @@ export const es: Record<string, string> = {
   'Your question': 'Tu pregunta',
   'Ask anything about this traffic': 'Pregunta lo que quieras sobre este tráfico',
   Ask: 'Preguntar',
-  'Your key, in this tab: {n} tokens used.': 'Tu clave, en esta pestaña: {n} tokens usados.',
   'Local model: {name}': 'Modelo local: {name}',
   'Messages shared: {n}. Secrets hidden: {hidden}.': 'Mensajes compartidos: {n}. Secretos ocultos: {hidden}.',
   'Each question shares the last messages of this session, without its secrets.':
@@ -797,28 +789,46 @@ export const es: Record<string, string> = {
   'Put in the editor': 'Poner en el editor',
   'In the editor. Nothing was sent.': 'En el editor. No se ha enviado nada.',
   'Nothing happens until you press it.': 'No pasa nada hasta que lo pulses.',
-  'A key of Anthropic starts with sk-ant-.': 'Una clave de Anthropic empieza por sk-ant-.',
-  'Your Anthropic API key': 'Tu clave de API de Anthropic',
   'Use key': 'Usar clave',
-  'It goes from this tab straight to Anthropic and never reaches this server. Closing or reloading the tab forgets it. Usage is billed to your Anthropic account.':
-    'Va de esta pestaña directa a Anthropic y nunca llega a este servidor. Al cerrar o recargar la pestaña se olvida. El uso se cobra en tu cuenta de Anthropic.',
   'Write a number.': 'Escribe un número.',
-  'Claude did not want to answer this question.': 'Claude no quiso responder a esta pregunta.',
   'The answer was too long and it was cut. Ask for something smaller.':
     'La respuesta era demasiado larga y se cortó. Pide algo más pequeño.',
   'The answer did not come in the right form. Ask again.':
     'La respuesta no llegó con la forma correcta. Pregunta otra vez.',
   'Stopped.': 'Parado.',
-  'Anthropic does not accept this key. Check it and add it again.':
-    'Anthropic no acepta esta clave. Revísala y ponla otra vez.',
+  'A model on this computer (Ollama)': 'Un modelo en este equipo (Ollama)',
+  'Your {company} API key': 'Tu clave de API de {company}',
+  'Checking the key…': 'Comprobando la clave…',
+  'Get a key': 'Conseguir una clave',
+  'It goes from this tab straight to {company} and never reaches this server. Closing or reloading the tab forgets it. Usage is billed to your {company} account.':
+    'Va de esta pestaña directa a {company} y nunca llega a este servidor. Al cerrar o recargar la pestaña se olvida. El uso se cobra en tu cuenta de {company}.',
+  'Only in this tab. {n} tokens used.': 'Solo en esta pestaña. {n} tokens usados.',
+  '{company} did not share its list of models. Type the name of one.':
+    '{company} no ha dado su lista de modelos. Escribe el nombre de uno.',
+  'Models for this key: {n}. You can also type the name of another one.':
+    'Modelos para esta clave: {n}. También puedes escribir el nombre de otro.',
+  'The ones you already downloaded. You can also type the name of another one.':
+    'Los que ya has descargado. También puedes escribir el nombre de otro.',
+  'Choose a model': 'Elige un modelo',
+  'Show the models': 'Mostrar los modelos',
+  'Type the name of a model.': 'Escribe el nombre de un modelo.',
+  'Use "{name}"': 'Usar "{name}"',
+  'Change provider': 'Cambiar de proveedor',
+  'The model did not want to answer this question.': 'El modelo no quiso responder a esta pregunta.',
+  'The provider does not accept this key. Check it and add it again.':
+    'El proveedor no acepta esta clave. Revísala y ponla otra vez.',
+  'Your account with this provider has no credit left.':
+    'Tu cuenta con este proveedor se ha quedado sin saldo.',
+  'That model does not exist. Choose another one.': 'Ese modelo no existe. Elige otro.',
+  'You reached the limit of your account, or it has no credit. Try again in a while.':
+    'Llegaste al límite de tu cuenta o no tiene saldo. Prueba dentro de un rato.',
+  'The provider has a problem right now. Try again in a while.':
+    'El proveedor tiene un problema ahora mismo. Prueba dentro de un rato.',
+  'The provider did not accept the question.': 'El proveedor no aceptó la pregunta.',
+  'Could not reach the provider. Check your internet connection.':
+    'No se pudo llegar al proveedor. Revisa tu conexión a internet.',
+  'What answers at that address is not Ollama.': 'Lo que responde en esa dirección no es Ollama.',
   'This key cannot use that model.': 'Esta clave no puede usar ese modelo.',
-  'That model does not exist. Change it in Settings.': 'Ese modelo no existe. Cámbialo en Ajustes.',
-  'You reached the limit of your Anthropic account. Try again in a while.':
-    'Llegaste al límite de tu cuenta de Anthropic. Prueba dentro de un rato.',
-  'Could not reach Anthropic. Check your internet connection.':
-    'No se pudo llegar a Anthropic. Revisa tu conexión a internet.',
-  'Anthropic has a problem right now. Try again in a while.':
-    'Anthropic tiene un problema ahora mismo. Prueba dentro de un rato.',
   'Could not reach the local model. Is Ollama running, and does it allow this address?':
     'No se pudo llegar al modelo local. ¿Está Ollama en marcha y permite esta dirección?',
   'The local model could not answer.': 'El modelo local no pudo responder.',

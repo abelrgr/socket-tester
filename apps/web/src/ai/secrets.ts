@@ -12,7 +12,8 @@ const IN_ADDRESS = new RegExp(`([?&;][\\w.-]*(?:${NAMES}|key|sig|code)=)([^&#\\s
 /** Ones that can be recognized by themselves, wherever they are. */
 const SHAPES = [
   /\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*/g,
-  /\b(?:sk|pk|rk|st|ghp|gho|ghs|glpat|xox[abprs])[-_][\w-]{16,}/g,
+  /\b(?:sk|pk|rk|st|ghp|gho|ghs|gsk|xai|glpat|xox[abprs])[-_][\w-]{16,}/g,
+  /\bAIza[\w-]{30,}/g,
   /\bgithub_pat_\w{20,}/g,
   /\bAKIA[0-9A-Z]{16}\b/g,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
@@ -59,3 +60,6 @@ export function hideSecrets(text: string): Cleaned {
 
 /** For a header, where the name says more than the value. */
 export const isSecretName = (name: string) => SECRET_NAME.test(name);
+
+/** Enough to know which key it is, and nothing about how long it is. */
+export const maskKey = (key: string) => '*'.repeat(16) + (key.length >= 16 ? key.slice(-4) : '');

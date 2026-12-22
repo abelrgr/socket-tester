@@ -1,7 +1,7 @@
 export type Fault = 'none' | 'drop' | 'slow' | 'bad';
 
 export interface TestOptions {
-  /** Messages per second. */
+  /** Messages per second. One, unless the address asks for more, so a person can read them. */
   rate: number;
   fault: Fault;
   dropAfterMs: number;
@@ -15,7 +15,7 @@ const BAD_EVERY = 20;
 export function readOptions(query: URLSearchParams): TestOptions {
   const fault = query.get('fault') ?? 'none';
   return {
-    rate: clamp(query.get('rate'), 1, 1_000, 10),
+    rate: clamp(query.get('rate'), 1, 1_000, 1),
     fault: FAULTS.includes(fault) ? (fault as Fault) : 'none',
     dropAfterMs: clamp(query.get('dropAfterMs'), 100, 600_000, 30_000),
   };

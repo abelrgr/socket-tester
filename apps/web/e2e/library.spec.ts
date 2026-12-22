@@ -6,7 +6,7 @@ import { type App, editor, expect, rows, startTestServer, test } from './app.ts'
 
 /** Orders with a ping, recorded as "Orders feed". */
 async function record(page: Page, app: App) {
-  await startTestServer(page, app, 'Orders feed', '1');
+  await startTestServer(page, app, 'Orders feed');
   await page.getByRole('button', { name: 'Record', exact: true }).click();
   await page.getByRole('button', { name: 'ping', exact: true }).click();
   await editor(page).press('Control+Enter');

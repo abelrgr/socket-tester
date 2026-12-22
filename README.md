@@ -13,7 +13,7 @@ Test, record and automate WebSocket, Socket.IO, SSE, MQTT and AMQP connections.
 - **Runs scenarios** written in small files, in the app, in the terminal and in your CI.
 - **Replaces the server** with a mock that answers by rules, and breaks it on purpose to see what your app does.
 - **Tests under load**, with up to 2,000 clients and bad networks, against the limits you choose.
-- **Explains with AI**, using your own Claude key or a model on your computer. Secrets are taken out first.
+- **Explains with AI**, using your own key (Claude, GPT, Gemini, Mistral and others) or a model on your computer. Secrets are taken out first.
 - **Works with agents** such as Claude Code, which can connect, test and leave scenarios behind.
 - **Keeps tokens fresh**, by signing in before connecting and again when they expire.
 - **Stays yours**: one Docker image, a password, plain files you can keep in Git, no tracking.

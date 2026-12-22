@@ -85,6 +85,30 @@ export function writePrompt({ question, context, language, before }: Question): 
   return parts.join('\n\n');
 }
 
+/** Models that are not forced to follow the schema write a bit more, or leave out what does not apply. */
+const looseSchema = answerSchema.extend({
+  basedOn: answerSchema.shape.basedOn.catch([]),
+  kind: answerSchema.shape.kind.catch('none'),
+  name: answerSchema.shape.name.catch(''),
+  content: z
+    .preprocess(
+      (value) => (typeof value === 'object' && value !== null ? JSON.stringify(value, null, 2) : value),
+      z.string(),
+    )
+    .catch(''),
+});
+
+/** The answer inside what a model wrote, or null when there is none. */
+export function readAnswer(text: string): Answer | null {
+  const clean = text.replace(/<think>[\s\S]*?<\/think>/g, '');
+  try {
+    const json = JSON.parse(clean.slice(clean.indexOf('{'), clean.lastIndexOf('}') + 1));
+    return looseSchema.safeParse(json).data ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** What there is so far of the answer, while it is still arriving. */
 export function readPartial(json: string, field: 'title' | 'answer'): string {
   const found = new RegExp(`"${field}"\\s*:\\s*"((?:[^"\\\\]|\\\\u[0-9a-fA-F]{4}|\\\\[^u])*)`).exec(

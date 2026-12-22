@@ -7,19 +7,35 @@ It only proposes. Nothing is sent, saved or changed until you press the button u
 
 ## With your own key
 
-Socket Tester has no AI of its own. You add your key of the [Anthropic API](https://platform.claude.com), and the usage is
-billed to your account.
+Socket Tester has no AI of its own. Choose a provider, add your key, and the usage is billed to your account there:
 
-The key stays in the memory of the tab. It goes from there straight to Anthropic, and the server of Socket Tester never
-sees it. When you close or reload the tab, it is gone.
+| Provider   | Where to get a key                                                      |
+| ---------- | ----------------------------------------------------------------------- |
+| Claude     | [platform.claude.com](https://platform.claude.com/settings/keys)        |
+| GPT        | [platform.openai.com](https://platform.openai.com/api-keys)             |
+| Gemini     | [aistudio.google.com](https://aistudio.google.com/apikey)               |
+| Mistral    | [console.mistral.ai](https://console.mistral.ai/api-keys)               |
+| DeepSeek   | [platform.deepseek.com](https://platform.deepseek.com/api_keys)         |
+| Grok       | [console.x.ai](https://console.x.ai)                                    |
+| Groq       | [console.groq.com](https://console.groq.com/keys)                       |
+| OpenRouter | [openrouter.ai](https://openrouter.ai/settings/keys), many in one place |
 
-The model is Claude Opus 5.6, and you can write another one in **Settings**, **AI**. Anthropic keeps what is sent to this
-model for 30 days. When it declines a question, Anthropic can pass it to another of its models, at the price of that one.
+When you add the key, Socket Tester asks the provider for the models it can use. That tells you at once if the key is
+wrong, and it costs nothing. Choose a model from the list, or type the name of another one. The list leaves out the ones
+that cannot chat, such as those for images or voice.
+
+The key stays in the memory of the tab. It goes from there straight to the provider, and the server of Socket Tester never
+sees it. On the page you only see asterisks and its last four characters. When you close or reload the tab, it is gone. You
+can have one key for each provider, and change between them.
+
+What a provider keeps of your questions depends on its terms. Anthropic, for example, keeps what is sent to Claude Opus 5.6
+for 30 days. When a Claude model declines a question, Anthropic can pass it to another of its models, at the price of that
+one.
 
 ## With a model on your computer
 
-Install [Ollama](https://ollama.com), download a model and choose **Local model** in **Settings**, **AI**. No key is needed,
-and nothing leaves your computer.
+Install [Ollama](https://ollama.com), download a model and choose **A model on this computer** as the provider. The list shows
+the models you have. No key is needed, and nothing leaves your computer.
 
 Ollama only accepts pages opened from `localhost`. If you open Socket Tester with another name, start it with
 `OLLAMA_ORIGINS=https://your-address`. Small models make more mistakes when they write files.

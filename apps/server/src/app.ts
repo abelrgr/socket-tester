@@ -23,6 +23,7 @@ import {
   writeScenario,
 } from '@socket-tester/runner';
 import {
+  AI_PROVIDERS,
   type ConnectionConfig,
   connectionConfigSchema,
   environmentSchema,
@@ -169,8 +170,13 @@ export function createApp({
         // The message editor writes its styles from JavaScript.
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:'],
-        // For the AI, with the key of each person: to Anthropic, or to a model on their own computer.
-        connectSrc: ["'self'", 'https://api.anthropic.com', 'http://localhost:*', 'http://127.0.0.1:*'],
+        // For the AI, with the key of each person: to its provider, or to a model on their own computer.
+        connectSrc: [
+          "'self'",
+          ...Object.values(AI_PROVIDERS).map(({ api }) => new URL(api).origin),
+          'http://localhost:*',
+          'http://127.0.0.1:*',
+        ],
         objectSrc: ["'none'"],
         baseUri: ["'none'"],
         formAction: ["'self'"],

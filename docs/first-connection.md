@@ -4,8 +4,9 @@ You do not need a server to begin. Socket Tester comes with a few of its own, wi
 
 ## With a test server
 
-Open **New connection**, then **Test servers**. Choose Orders feed and press **Start and connect**. Messages arrive
-right away, and now and then one has a mistake in it for you to find: a total written as text.
+Open **New connection**, then **Test servers**. Choose Orders feed and press **Start and connect**. One
+message arrives each second, so you can read them. Choose 10 or 1,000 per second to see a busy server. Now and then one
+has a mistake in it for you to find: a total written as text.
 
 Select a message to read it. **Diff** compares it with the one before of the same kind, which is the fastest way to see
 what changed.

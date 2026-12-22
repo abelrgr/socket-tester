@@ -20,6 +20,8 @@ describe('secrets', () => {
     ['wss://example.com/?x=1&access_token=abc123&y=2', 'abc123'],
     ['ws://localhost:3000/mock/abcdefgh12345678/v1', 'abcdefgh12345678'],
     [`{"note":"sk-ant-${'a1b2'.repeat(6)}"}`, 'a1b2'],
+    [`{"note":"gsk_${'a1b2'.repeat(6)}"}`, 'a1b2'],
+    [`{"note":"AIza${'a1b2'.repeat(9)}"}`, 'a1b2'],
     ['{"token":"a1b2","next":"kept"}', 'a1b2'],
   ])('are taken out of %s', (text, secret) => {
     const { text: clean, hidden } = hideSecrets(text);

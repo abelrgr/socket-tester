@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
-import { answerWith, editor, expect, rows, startTestServer, test } from './app.ts';
+import { answerWith, editor, expect, rows, startTestServer, test, useClaudeKey } from './app.ts';
 
 test('a mock server answers, changes and breaks', async ({ inside: page, app }) => {
   await page.getByRole('link', { name: 'Mocks' }).click();
@@ -103,11 +103,8 @@ test('the AI answers with the key of the person, and the server never sees it', 
   });
   await page.getByRole('button', { name: 'Ask AI' }).click();
   const panel = page.getByRole('complementary', { name: 'AI assistant' });
-  await panel.getByLabel('Your Anthropic API key').fill('nonsense');
-  await panel.getByRole('button', { name: 'Use key' }).click();
-  await expect(panel.getByText('A key of Anthropic starts with sk-ant-.')).toBeVisible();
-  await panel.getByLabel('Your Anthropic API key').fill(KEY);
-  await panel.getByRole('button', { name: 'Use key' }).click();
+  await useClaudeKey(page, KEY);
+  await expect(page.locator('body')).not.toContainText(KEY);
   await panel.getByRole('button', { name: 'Draft a message' }).click();
   await expect(panel.getByText('The server repeats the login')).toBeVisible();
   await expect(panel.getByText(/Messages shared: \d+\. Secrets hidden: [1-9]/)).toBeVisible();
@@ -140,9 +137,8 @@ test('the AI writes a mock, and says it plainly when the key is wrong', async ({
   await startTestServer(page, app, 'Echo');
   await page.getByRole('button', { name: 'Ask AI' }).click();
   const panel = page.getByRole('complementary', { name: 'AI assistant' });
-  await panel.getByLabel('Your Anthropic API key').fill(`sk-ant-${'test'.repeat(5)}`);
-  await panel.getByRole('button', { name: 'Use key' }).click();
-  await page.route('https://api.anthropic.com/**', (route) =>
+  await useClaudeKey(page);
+  await page.route('https://api.anthropic.com/v1/messages**', (route) =>
     route.fulfill({
       status: 401,
       headers: { 'access-control-allow-origin': '*' },
@@ -151,9 +147,9 @@ test('the AI writes a mock, and says it plainly when the key is wrong', async ({
   );
   await panel.getByRole('button', { name: 'Build a mock' }).click();
   await expect(panel.getByRole('alert')).toHaveText(
-    'Anthropic does not accept this key. Check it and add it again.',
+    'The provider does not accept this key. Check it and add it again.',
   );
-  await page.unroute('https://api.anthropic.com/**');
+  await page.unroute('https://api.anthropic.com/v1/messages**');
   await answerWith(page, {
     title: 'One rule',
     answer: 'It answers ping.',
@@ -169,7 +165,13 @@ test('the AI writes a mock, and says it plainly when the key is wrong', async ({
 });
 
 test('a local model needs no key', async ({ inside: page, app }) => {
-  await page.route('http://localhost:11434/**', (route) => {
+  await page.route('http://localhost:11434/api/tags', (route) =>
+    route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: { models: [{ name: 'gemma' }, { name: 'qwen' }] },
+    }),
+  );
+  await page.route('http://localhost:11434/api/chat', (route) => {
     expect(route.request().postDataJSON()).toMatchObject({ model: 'gemma', stream: false });
     return route.fulfill({
       headers: { 'access-control-allow-origin': '*' },
@@ -189,11 +191,92 @@ test('a local model needs no key', async ({ inside: page, app }) => {
   });
   await startTestServer(page, app, 'Echo');
   await page.getByRole('button', { name: 'Ask AI' }).click();
-  await page.getByRole('link', { name: 'Use a local model instead' }).click();
-  await page.getByRole('dialog').getByLabel('Model', { exact: true }).fill('gemma');
-  await page.keyboard.press('Escape');
   const panel = page.getByRole('complementary', { name: 'AI assistant' });
+  await panel.getByLabel('Provider').selectOption('local');
+  await panel.getByRole('button', { name: 'Show the models' }).click();
+  await expect(page.getByRole('option')).toHaveText(['gemma', 'qwen']);
+  await page.getByRole('option', { name: 'gemma' }).click();
   await panel.getByLabel('Your question').fill('Is it fine?');
   await panel.getByRole('button', { name: 'Ask', exact: true }).click();
   await expect(panel.getByText('All good')).toBeVisible();
+});
+
+test('another provider: its key, its models and its answer', async ({ inside: page, app }) => {
+  const KEY = 'sk-proj-abcdefghijklmnopqrstuvwxyz';
+  const cors = { 'access-control-allow-origin': '*' };
+  const asked: Record<string, unknown>[] = [];
+  await page.route('https://api.openai.com/v1/models', (route) =>
+    route.request().headers().authorization === `Bearer ${KEY}`
+      ? route.fulfill({
+          headers: cors,
+          json: {
+            data: [
+              { id: 'gpt-small', created: 1 },
+              { id: 'gpt-big', created: 2 },
+              { id: 'text-embedding-9', created: 3 },
+            ],
+          },
+        })
+      : route.fulfill({ status: 401, headers: cors, json: { error: { message: 'Incorrect API key' } } }),
+  );
+  await page.route('https://api.openai.com/v1/chat/completions', (route) => {
+    asked.push(route.request().postDataJSON());
+    const content = JSON.stringify({ title: 'All good', answer: 'Yes.', basedOn: [], kind: 'none' });
+    const chunks = [
+      { choices: [{ delta: { content }, finish_reason: 'stop' }] },
+      { choices: [], usage: { prompt_tokens: 900, completion_tokens: 100 } },
+    ];
+    return route.fulfill({
+      headers: { ...cors, 'content-type': 'text/event-stream' },
+      body: `${chunks.map((one) => `data: ${JSON.stringify(one)}\n\n`).join('')}data: [DONE]\n\n`,
+    });
+  });
+  await startTestServer(page, app, 'Echo');
+  await page.goto(`${page.url()}?settings=ai`);
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await settings.getByLabel('Provider').selectOption({ label: 'GPT (OpenAI)' });
+  const field = settings.getByLabel('Your OpenAI API key');
+  await field.fill('wrong');
+  await settings.getByRole('button', { name: 'Use key' }).click();
+  await expect(settings.getByRole('alert')).toHaveText(
+    'The provider does not accept this key. Check it and add it again.',
+  );
+  await field.fill(KEY);
+  await settings.getByRole('button', { name: 'Use key' }).click();
+
+  // The key is in place, hidden, and its models are there to choose one.
+  await expect(field).toHaveValue(`${'*'.repeat(16)}wxyz`);
+  expect(await page.content()).not.toContain(KEY);
+  await expect(page.getByRole('option')).toHaveText(['gpt-big', 'gpt-small']);
+  const model = settings.getByRole('combobox', { name: 'Model' });
+  await expect(model).toBeFocused();
+  // It can be done with the keyboard only.
+  await page.keyboard.type('small');
+  await expect(page.getByRole('option')).toHaveText(['gpt-small', 'Use "small"']);
+  await page.keyboard.press('Enter');
+  await expect(model).toHaveValue('gpt-small');
+
+  // Changing provider and coming back does not lose it.
+  await settings.getByLabel('Provider').selectOption('claude');
+  await expect(settings.getByLabel('Your Anthropic API key')).toHaveValue('');
+  await settings.getByLabel('Provider').selectOption('openai');
+  await expect(field).toHaveValue(`${'*'.repeat(16)}wxyz`);
+  await settings.getByRole('button', { name: 'Close' }).click();
+
+  await page.getByRole('button', { name: 'Ask AI' }).click();
+  const panel = page.getByRole('complementary', { name: 'AI assistant' });
+  // One that is not in the list can be typed.
+  await panel.getByRole('combobox', { name: 'Model' }).fill('gpt-secret');
+  await page.getByRole('option', { name: 'Use "gpt-secret"' }).click();
+  await panel.getByLabel('Your question').fill('Is it fine?');
+  await panel.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(panel.getByText('All good')).toBeVisible();
+  await expect(panel.getByText('1,000 tokens used', { exact: false })).toBeVisible();
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toMatchObject({ model: 'gpt-secret', stream: true });
+  expect(
+    await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }])),
+  ).not.toContain('sk-proj');
+  await panel.getByRole('button', { name: 'Remove key' }).click();
+  await expect(panel.getByLabel('Your OpenAI API key')).toHaveValue('');
 });

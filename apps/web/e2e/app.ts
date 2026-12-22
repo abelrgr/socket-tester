@@ -87,10 +87,10 @@ export const test = base.extend<{ app: App; settings: Record<string, string>; in
 });
 export { expect };
 
-export async function startTestServer(page: Page, app: App, name: string, rate = '10') {
+export async function startTestServer(page: Page, app: App, name: string, rate?: '10' | '1,000') {
   await page.goto(`${app.url}/test-servers`);
   await page.getByText(name, { exact: true }).first().click();
-  if (rate !== '10') await page.getByText(rate, { exact: true }).click();
+  if (rate) await page.getByText(rate, { exact: true }).click();
   await page.getByRole('button', { name: 'Start and connect' }).click();
   await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
 }
@@ -98,10 +98,31 @@ export async function startTestServer(page: Page, app: App, name: string, rate =
 export const editor = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
 export const rows = (page: Page) => page.getByRole('grid', { name: 'Messages' }).getByRole('row');
 
+/** Puts a key of Anthropic in the panel, which first asks for the models of that key. */
+export async function useClaudeKey(page: Page, key = `sk-ant-${'test'.repeat(5)}`) {
+  await page.route('https://api.anthropic.com/v1/models**', (route) =>
+    route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: {
+        data: [
+          { type: 'model', id: 'claude-opus-5-6', display_name: 'Claude Opus 5.6', capabilities: null },
+          { type: 'model', id: 'claude-haiku-4-5', display_name: 'Claude Haiku 4.5', capabilities: null },
+        ],
+        has_more: false,
+        first_id: null,
+        last_id: null,
+      },
+    }),
+  );
+  await page.getByLabel('Your Anthropic API key').fill(key);
+  await page.getByRole('button', { name: 'Use key' }).click();
+  await expect(page.getByLabel('Your Anthropic API key')).toHaveValue(`${'*'.repeat(16)}${key.slice(-4)}`);
+}
+
 /** What Claude would answer, in the same pieces that its API sends. */
 export async function answerWith(page: Page, answer: object) {
   const asked: { key: string | undefined; body: Record<string, unknown> }[] = [];
-  await page.route('https://api.anthropic.com/**', async (route) => {
+  await page.route('https://api.anthropic.com/v1/messages**', async (route) => {
     const request = route.request();
     asked.push({ key: request.headers().authorization, body: request.postDataJSON() });
     const text = JSON.stringify(answer);

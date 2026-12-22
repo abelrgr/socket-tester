@@ -3,16 +3,16 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api.ts';
 import { messagesOf, putMock } from '../lib/live.ts';
-import { change, useSettings } from '../lib/settings.ts';
-import { formatNumber, useText } from '../lib/text.ts';
+import { useSettings } from '../lib/settings.ts';
+import { useText } from '../lib/text.ts';
 import { EMPTY, useDraft } from '../session/draft.ts';
 import { Button } from '../ui/button.tsx';
 import { CopyButton, Problem, useAction } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
 import { buildContext, type Context } from './context.ts';
-import { KeyForm } from './key-form.tsx';
 import { type Answer, ASKS, type Ask, writePrompt } from './prompt.ts';
-import { addTokens, setKey, useAi, useAiReady } from './state.ts';
+import { AiSetup, CloudModel, KeyInUse } from './setup.tsx';
+import { addTokens, chosenModel, useAccounts, useAiReady } from './state.ts';
 
 interface Exchange {
   question: string;
@@ -57,7 +57,6 @@ export function Assistant({
 
 function Start() {
   const t = useText();
-  const provider = useSettings((settings) => settings.aiProvider);
   return (
     <div className="flex flex-col gap-3">
       <strong className="font-semibold">{t('Add your key to use AI')}</strong>
@@ -66,15 +65,7 @@ function Start() {
           'It can explain errors, write scenarios, build mocks and draft messages from this session. The rest of the app works without it.',
         )}
       </p>
-      {provider === 'claude' && <KeyForm />}
-      <Link to="." search={{ settings: 'ai' }} onClick={() => change({ aiProvider: 'local' })}>
-        {t('Use a local model instead')}
-      </Link>
-      {provider === 'local' && (
-        <Button className="self-start" onClick={() => change({ aiProvider: 'claude' })}>
-          {t('Use Claude with a key')}
-        </Button>
-      )}
+      <AiSetup />
     </div>
   );
 }
@@ -89,8 +80,9 @@ function Conversation({
   onSelect: (seq: number) => void;
 }) {
   const t = useText();
-  const { language, aiProvider, aiModel, localModel, localAddress } = useSettings();
-  const { key, tokens } = useAi();
+  const settings = useSettings();
+  const { language, aiProvider: provider, localAddress } = settings;
+  const model = chosenModel(settings);
   const [text, setText] = useState('');
   const [last, setLast] = useState<Exchange | null>(null);
   const [current, setCurrent] = useState<{ question: string; title: string; answer: string } | null>(null);
@@ -116,20 +108,24 @@ function Conversation({
         language: language === 'es' ? 'Spanish' : 'English',
         before: last && { question: last.question, answer: last.answer },
       });
-      const { askClaude, askLocal } = await import('./ask.ts');
+      const options = {
+        model,
+        prompt,
+        signal: stop.signal,
+        onProgress: (progress: { title: string; answer: string }) => {
+          if (!stop.signal.aborted) setCurrent({ question: shown, ...progress });
+        },
+      };
       const reply =
-        aiProvider === 'local'
-          ? await askLocal(localAddress, { model: localModel, prompt, signal: stop.signal })
-          : await askClaude(key ?? '', {
-              model: aiModel,
-              prompt,
-              signal: stop.signal,
-              onProgress: (progress) => {
-                if (!stop.signal.aborted) setCurrent({ question: shown, ...progress });
-              },
-            });
+        provider === 'local'
+          ? await (await import('./local.ts')).askLocal(localAddress, options)
+          : await (await import('./ask.ts')).ask(
+              provider,
+              useAccounts.getState()[provider]?.key ?? '',
+              options,
+            );
       if (stop.signal.aborted) return;
-      addTokens(reply.tokens);
+      if (provider !== 'local') addTokens(provider, reply.tokens);
       setLast({ question: shown, context, answer: reply.answer });
       setText('');
     } finally {
@@ -183,14 +179,17 @@ function Conversation({
             {t('Ask')}
           </Button>
         </form>
-        <div className="flex flex-wrap items-center gap-2 text-sm text-mute">
-          <span className="flex-1">
-            {aiProvider === 'claude'
-              ? t('Your key, in this tab: {n} tokens used.', { n: formatNumber(tokens, language) })
-              : t('Local model: {name}', { name: localModel })}
-          </span>
-          {aiProvider === 'claude' && <Button onClick={() => setKey(null)}>{t('Remove key')}</Button>}
-        </div>
+        {provider === 'local' ? (
+          <span className="text-sm text-mute">{t('Local model: {name}', { name: model })}</span>
+        ) : (
+          <>
+            <CloudModel provider={provider} />
+            <KeyInUse provider={provider} />
+          </>
+        )}
+        <Link to="." search={{ settings: 'ai' }} className="self-start text-sm text-received underline">
+          {t('Change provider')}
+        </Link>
       </div>
     </>
   );
