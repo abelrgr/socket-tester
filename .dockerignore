@@ -1,0 +1,10 @@
+**
+!apps
+!packages
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!LICENSE
+**/node_modules
+**/dist
+**/test

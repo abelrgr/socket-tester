@@ -1,0 +1,29 @@
+name: socket-tester
+
+services:
+  app:
+    build: .
+    image: socket-tester
+    init: true
+    restart: unless-stopped
+    ports:
+      # Only this computer. Set BIND=0.0.0.0 to open it to your network.
+      - "${BIND:-127.0.0.1}:${PORT:-3000}:3000"
+    environment:
+      SOCKET_TESTER_PASSWORD: ${SOCKET_TESTER_PASSWORD:-}
+      SOCKET_TESTER_MODE: ${SOCKET_TESTER_MODE:-local}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      # So that `localhost` in a connection means your computer and not the container.
+      LOCALHOST_ALIAS: ${LOCALHOST_ALIAS-host.docker.internal}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  data:
