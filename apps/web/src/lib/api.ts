@@ -1,10 +1,16 @@
 import type {
+  ConnectionConfig,
   ConnectionConfigInput,
   ConnectionSnapshot,
   EnvironmentInput,
+  Job,
+  MessageRecord,
   Outgoing,
   Protocol,
+  ProxyInput,
+  RecordingInfo,
   SavedConnection,
+  ScenarioInfo,
   SignInInput,
   SignInReply,
   Workspace,
@@ -64,7 +70,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     response = await fetch(`/api${path}`, {
       method,
       ...(body !== undefined && {
-        body: JSON.stringify(body),
+        body: typeof body === 'string' ? body : JSON.stringify(body),
         headers: { 'content-type': 'application/json' },
       }),
     });
@@ -113,6 +119,53 @@ export const api = {
   saveSignIn: (input: SignInInput) => call<{ id: string }>('POST', '/sign-ins', input),
   runSignIn: (signIn: string) => call<SignInReply>('POST', `/sign-ins/${id(signIn)}/run`),
   removeSignIn: (signIn: string) => call<void>('DELETE', `/sign-ins/${id(signIn)}`),
+
+  decide: (connection: string, held: string, action: 'send' | 'drop', data?: string) =>
+    call<ConnectionSnapshot>('POST', `/connections/${id(connection)}/held/${id(held)}`, { action, data }),
+  saveProxy: (input: ProxyInput, key?: string) =>
+    key
+      ? call<{ key: string }>('PUT', `/proxies/${id(key)}`, input)
+      : call<{ key: string }>('POST', '/proxies', input),
+  removeProxy: (key: string) => call<void>('DELETE', `/proxies/${id(key)}`),
+
+  record: (connection: string, name: string) =>
+    call<{ id: string }>('POST', `/connections/${id(connection)}/recording`, { name }),
+  stopRecording: (connection: string) =>
+    call<{ id: string }>('DELETE', `/connections/${id(connection)}/recording`),
+  recordings: () => call<RecordingInfo[]>('GET', '/recordings'),
+  recording: (file: string) =>
+    call<{ name: string; startedAt: number; config: ConnectionConfig }>('GET', `/recordings/${id(file)}`),
+  recordingMessages: (file: string, after: number, limit: number) =>
+    call<MessageRecord[]>('GET', `/recordings/${id(file)}/messages?after=${after}&limit=${limit}`),
+  recordingFile: (file: string) => `/api/recordings/${id(file)}/file`,
+  addRecording: async (file: File) => call<{ id: string }>('POST', '/recordings', await file.text()),
+  removeRecording: (file: string) => call<void>('DELETE', `/recordings/${id(file)}`),
+  compare: (input: {
+    recording: string;
+    url: string;
+    environment: string | null;
+    look: 'values' | 'shape';
+    ignore: string[];
+  }) => call<Job>('POST', '/comparisons', input),
+
+  scenarios: () => call<ScenarioInfo[]>('GET', '/scenarios'),
+  scenario: (file: string) => call<{ text: string }>('GET', `/scenarios/${id(file)}`),
+  createScenario: (
+    input: { name: string } & (
+      | { text: string }
+      | { recording: string }
+      | { connection: string; seq: number }
+    ),
+  ) => call<{ id: string }>('POST', '/scenarios', input),
+  saveScenario: (file: string, text: string) => call<void>('PUT', `/scenarios/${id(file)}`, { text }),
+  removeScenario: (file: string) => call<void>('DELETE', `/scenarios/${id(file)}`),
+  addStep: (file: string, connection: string, seq: number) =>
+    call<void>('POST', `/scenarios/${id(file)}/steps`, { connection, seq }),
+  acceptValue: (file: string, step: number, path: (string | number)[], value: unknown) =>
+    call<void>('POST', `/scenarios/${id(file)}/accept`, { step, path, value }),
+  runScenario: (file: string, environment: string | null) =>
+    call<Job>('POST', `/scenarios/${id(file)}/run`, { environment }),
+  stopJob: (job: string) => call<void>('DELETE', `/jobs/${id(job)}`),
 
   browsers: () => call<BrowserInfo[]>('GET', '/access/browsers'),
   signOutBrowser: (browser: string) => call<void>('DELETE', `/access/browsers/${id(browser)}`),

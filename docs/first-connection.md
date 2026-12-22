@@ -28,3 +28,8 @@ You see each step of the connection. If one fails, [these are the usual reasons]
 
 The filter looks for text anywhere in a message. Write `type:order.updated` to look only at the type, or
 `topic:greenhouse/north` for a topic. Several words have to match all. Drag over the timeline to keep one stretch of time.
+
+## Keep it
+
+**Save** keeps the connection for next time, and **Record** keeps the messages. From a recording you can
+[compare with another server](recordings.md) or [make a test](scenarios.md).

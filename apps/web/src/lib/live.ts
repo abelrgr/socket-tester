@@ -1,4 +1,12 @@
-import type { ConnectionSnapshot, LiveCommand, LiveEvent, Workspace } from '@socket-tester/schema';
+import type {
+  ConnectionSnapshot,
+  Job,
+  LiveCommand,
+  LiveEvent,
+  RecordingInfo,
+  ScenarioInfo,
+  Workspace,
+} from '@socket-tester/schema';
 import { create } from 'zustand';
 import { api, type SessionInfo, whenSignedOut } from './api.ts';
 import { MessageList } from './messages.ts';
@@ -14,6 +22,10 @@ interface LiveState {
   online: boolean;
   connections: Map<string, ConnectionSnapshot>;
   workspace: Workspace | null;
+  recordings: RecordingInfo[];
+  scenarios: ScenarioInfo[];
+  /** Scenarios and comparisons started from this browser. */
+  jobs: Map<string, Job>;
 }
 
 export const useLive = create<LiveState>()(() => ({
@@ -22,6 +34,9 @@ export const useLive = create<LiveState>()(() => ({
   online: true,
   connections: new Map(),
   workspace: null,
+  recordings: [],
+  scenarios: [],
+  jobs: new Map(),
 }));
 
 const lists = new Map<string, MessageList>();
@@ -51,6 +66,19 @@ export async function loadWorkspace(): Promise<void> {
   useLive.setState({ workspace: await api.workspace() });
 }
 
+export async function loadLibrary(): Promise<void> {
+  const [recordings, scenarios] = await Promise.all([api.recordings(), api.scenarios()]);
+  useLive.setState({ recordings, scenarios });
+}
+
+/** Also used with the answer of the request that started it. A later update may have come first. */
+export function putJob(job: Job, isUpdate = false): void {
+  useLive.setState(({ jobs }) => {
+    if (!isUpdate && jobs.has(job.id)) return {};
+    return { jobs: new Map(jobs).set(job.id, job) };
+  });
+}
+
 function connect(): void {
   clearTimeout(retry);
   if (socket) return;
@@ -60,6 +88,7 @@ function connect(): void {
     attempt = 0;
     arriving = new Map();
     loadWorkspace().catch(() => {});
+    loadLibrary().catch(() => {});
   };
   current.onmessage = ({ data }) => receive(JSON.parse(data as string) as LiveEvent);
   current.onclose = ({ code }) => {
@@ -84,6 +113,9 @@ export function signedOut(): void {
     ready: false,
     connections: new Map(),
     workspace: null,
+    recordings: [],
+    scenarios: [],
+    jobs: new Map(),
   });
 }
 whenSignedOut(signedOut);
@@ -107,6 +139,10 @@ function receive(event: LiveEvent): void {
     });
   } else if (event.type === 'workspace') {
     loadWorkspace().catch(() => {});
+  } else if (event.type === 'library') {
+    loadLibrary().catch(() => {});
+  } else if (event.type === 'job') {
+    putJob(event.job, true);
   }
 }
 

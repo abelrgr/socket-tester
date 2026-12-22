@@ -54,11 +54,11 @@ export class Browser {
     const [cookie] = response.headers.getSetCookie();
     if (cookie) this.cookie = cookie.split(';')[0] ?? '';
     const text = await response.text();
+    const isJson = response.headers.get('content-type')?.includes('application/json');
     return {
       status: response.status,
       headers: response.headers,
-      // biome-ignore lint/suspicious/noExplicitAny: each test knows what it asked for
-      body: (text.startsWith('{') || text.startsWith('[') ? JSON.parse(text) : text) as any,
+      body: isJson ? JSON.parse(text) : text,
     };
   }
 

@@ -1,12 +1,21 @@
+import { RUN_HELP, runCommand } from '@socket-tester/cli';
 import { Access, generatePassword } from './access.ts';
 import { readEnv } from './env.ts';
 import { startServer } from './server.ts';
 
 const HELP = `Usage:
   socket-tester                  Start the server
-  socket-tester password --new   Make a new password and sign everyone out`;
+  socket-tester password --new   Make a new password and sign everyone out
+  socket-tester run <files>      Run scenarios. See socket-tester run --help`;
 
 async function main(args: string[]): Promise<void> {
+  if (args[0] === 'run') {
+    if (args.includes('--help')) return console.log(RUN_HELP);
+    const write = (text: string) => process.stdout.write(text);
+    // Set and not called, so a long report is written whole before the program ends.
+    process.exitCode = await runCommand(args.slice(1), { env: process.env, cwd: process.cwd(), write });
+    return;
+  }
   const env = readEnv(process.env);
   if (args[0] === 'password' && args[1] === '--new' && args.length === 2) {
     if (env.SOCKET_TESTER_PASSWORD) {

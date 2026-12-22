@@ -1,10 +1,11 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-import type { Connection, Registry } from '@socket-tester/engine';
+import { type Registry, type Session, SHARED } from '@socket-tester/engine';
 import { refuse } from '@socket-tester/mock';
 import { type LiveEvent, liveCommandSchema, type MessageRecord } from '@socket-tester/schema';
 import { type WebSocket, WebSocketServer } from 'ws';
 import type { Doorman } from './identity.ts';
+import type { Jobs } from './jobs.ts';
 import type { Workspace, Workspaces } from './workspace.ts';
 
 export const LIVE_PATH = '/api/live';
@@ -20,7 +21,7 @@ export const SIGNED_OUT = 4401;
 
 interface Watch {
   cursor: number;
-  connection: Connection;
+  connection: Session;
   release: () => void;
 }
 
@@ -57,6 +58,18 @@ export class Live {
     });
   }
 
+  /** What is not in the workspace but everyone who shares it sees: recordings and scenarios. */
+  libraryChanged(owner: string | null): void {
+    for (const client of this.#clients)
+      if (owner === null || client.owner === owner) client.send({ type: 'library' });
+  }
+
+  follow(jobs: Jobs): void {
+    jobs.on('change', (owner, job) => {
+      for (const client of this.#clients) if (client.owner === owner) client.send({ type: 'job', job });
+    });
+  }
+
   /** The password changed or the browser was signed out. */
   signOut(owner: string): void {
     for (const client of this.#clients) if (client.owner === owner) client.close(SIGNED_OUT, 'Signed out');
@@ -80,8 +93,8 @@ class LiveClient {
   readonly #registry: Registry;
   readonly #workspace: Workspace;
   readonly #watches = new Map<string, Watch>();
-  readonly #changed = new Set<Connection>();
-  readonly #listeners = new Map<Connection, { change: () => void; message: () => void }>();
+  readonly #changed = new Set<Session>();
+  readonly #listeners = new Map<Session, { change: () => void; message: () => void }>();
   #timer: NodeJS.Timeout | undefined;
   #statsAt = 0;
   #alive = true;
@@ -96,9 +109,9 @@ class LiveClient {
     registry.on('removed', this.#onRemoved);
     for (const connection of registry.list(owner)) {
       this.#follow(connection);
-      this.#send({ type: 'connection', connection: connection.snapshot() });
+      this.send({ type: 'connection', connection: connection.snapshot() });
     }
-    this.#send({ type: 'ready' });
+    this.send({ type: 'ready' });
     socket.on('message', (data) => this.#command(data.toString()));
     socket.on('pong', () => {
       this.#alive = true;
@@ -118,23 +131,23 @@ class LiveClient {
     setTimeout(() => this.#socket.terminate(), 1_000).unref();
   }
 
-  readonly #onWorkspace = () => this.#send({ type: 'workspace' });
+  readonly #onWorkspace = () => this.send({ type: 'workspace' });
 
-  readonly #onAdded = (owner: string, connection: Connection) => {
-    if (owner !== this.owner) return;
+  readonly #onAdded = (owner: string, connection: Session) => {
+    if (owner !== this.owner && owner !== SHARED) return;
     this.#follow(connection);
     this.#changed.add(connection);
     this.#schedule(FLUSH_MS);
   };
 
   readonly #onRemoved = (owner: string, id: string) => {
-    if (owner !== this.owner) return;
+    if (owner !== this.owner && owner !== SHARED) return;
     this.#unwatch(id);
     for (const connection of this.#listeners.keys()) if (connection.id === id) this.#unfollow(connection);
-    this.#send({ type: 'removed', id });
+    this.send({ type: 'removed', id });
   };
 
-  #follow(connection: Connection): void {
+  #follow(connection: Session): void {
     const change = () => {
       this.#changed.add(connection);
       this.#schedule(FLUSH_MS);
@@ -147,7 +160,7 @@ class LiveClient {
     connection.on('message', message);
   }
 
-  #unfollow(connection: Connection): void {
+  #unfollow(connection: Session): void {
     const listeners = this.#listeners.get(connection);
     if (!listeners) return;
     connection.off('change', listeners.change);
@@ -164,14 +177,14 @@ class LiveClient {
       json = null;
     }
     const command = liveCommandSchema.safeParse(json);
-    if (!command.success) return this.#send({ type: 'error', message: 'Unknown command.' });
+    if (!command.success) return this.send({ type: 'error', message: 'Unknown command.' });
     const { id } = command.data;
     this.#unwatch(id);
     if (command.data.type === 'unwatch') return;
     const connection = this.#registry.get(this.owner, id);
     const release = this.#registry.watch(this.owner, id);
     if (!connection || !release)
-      return this.#send({ type: 'error', message: 'That connection does not exist.' });
+      return this.send({ type: 'error', message: 'That connection does not exist.' });
     this.#watches.set(id, { cursor: command.data.after, connection, release });
     this.#schedule(0);
   }
@@ -201,7 +214,7 @@ class LiveClient {
       const missed = Math.max(0, log.firstSeq - 1 - watch.cursor);
       watch.cursor = messages.at(-1)?.seq ?? log.lastSeq;
       more ||= watch.cursor < log.lastSeq;
-      this.#send({ type: 'messages', id, messages, missed });
+      this.send({ type: 'messages', id, messages, missed });
     }
     // The counters move with every message, but nobody can read them that fast.
     if (busy && Date.now() - this.#statsAt >= STATS_MS) {
@@ -209,7 +222,7 @@ class LiveClient {
       for (const watch of this.#watches.values()) this.#changed.add(watch.connection);
     }
     for (const connection of this.#changed) {
-      this.#send({ type: 'connection', connection: connection.snapshot() });
+      this.send({ type: 'connection', connection: connection.snapshot() });
     }
     this.#changed.clear();
     if (more) this.#schedule(0);
@@ -227,7 +240,7 @@ class LiveClient {
   }
   #settling: NodeJS.Timeout | undefined;
 
-  #send(event: LiveEvent): void {
+  send(event: LiveEvent): void {
     if (this.#socket.readyState === this.#socket.OPEN) this.#socket.send(JSON.stringify(event));
   }
 

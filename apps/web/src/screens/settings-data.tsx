@@ -8,7 +8,7 @@ import { useRef, useState } from 'react';
 import { z } from 'zod';
 import { api } from '../lib/api.ts';
 import { useLive } from '../lib/live.ts';
-import { useText } from '../lib/text.ts';
+import { formatSize, useText } from '../lib/text.ts';
 import { Button } from '../ui/button.tsx';
 import { Problem, useAction } from '../ui/controls.tsx';
 import { Row } from './settings.tsx';
@@ -24,6 +24,13 @@ export function DataSettings() {
   const t = useText();
   const workspace = useLive((state) => state.workspace);
   const mode = useLive((state) => state.session?.mode);
+  const recordings = useLive((state) => state.recordings);
+  const picker = useRef<HTMLInputElement>(null);
+  const add = useAction(async (file: File) => {
+    setDone(null);
+    await api.addRecording(file);
+    setDone(t('Recording added.'));
+  });
   const input = useRef<HTMLInputElement>(null);
   const [done, setDone] = useState<string | null>(null);
   const load = useAction(async (file: File) => {
@@ -55,6 +62,31 @@ export function DataSettings() {
       >
         <span className="font-mono text-sm">{count}</span>
       </Row>
+      {mode !== 'public' && (
+        <Row
+          label={t('Recordings')}
+          help={t('{n} recordings, {size}. One file each in the recordings folder.', {
+            n: recordings.length,
+            size: formatSize(recordings.reduce((sum, one) => sum + one.size, 0)),
+          })}
+        >
+          <input
+            ref={picker}
+            type="file"
+            accept=".jsonl"
+            aria-label={t('Add a recording')}
+            className="hidden"
+            onChange={(event) => {
+              const [file] = event.target.files ?? [];
+              if (file) void add.start(file);
+              event.target.value = '';
+            }}
+          />
+          <Button disabled={add.busy} onClick={() => picker.current?.click()}>
+            {t('Add a recording')}
+          </Button>
+        </Row>
+      )}
       <Row
         label={t('Export everything')}
         help={t('One file with your connections and variables, without the secrets.')}
@@ -81,7 +113,7 @@ export function DataSettings() {
       <p role="status" className="m-0 text-mute">
         {done}
       </p>
-      <Problem text={load.error} />
+      <Problem text={load.error ?? add.error} />
     </>
   );
 }

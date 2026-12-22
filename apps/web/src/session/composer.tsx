@@ -129,7 +129,7 @@ export function Composer({ connection }: { connection: ConnectionSnapshot }) {
             label={t('Message')}
             hint={hintFor(protocol, draft.kind)}
             value={draft.data}
-            isJson={draft.kind === 'text'}
+            language={draft.kind === 'text' ? 'json' : 'text'}
             onChange={(data) => set({ data })}
             onSubmit={() => isOpen && submit()}
           />

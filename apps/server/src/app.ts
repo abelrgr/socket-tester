@@ -1,11 +1,24 @@
+import { createReadStream } from 'node:fs';
 import { extname } from 'node:path';
+import { Readable } from 'node:stream';
 import type { HttpBindings } from '@hono/node-server';
-import { EngineError, type Registry } from '@socket-tester/engine';
+import { Connection, EngineError, InterceptedSession, type Registry } from '@socket-tester/engine';
 import type { TestServers } from '@socket-tester/mock';
 import {
+  acceptValue,
+  addStep,
+  ScenarioError,
+  scenarioFrom,
+  stepFrom,
+  withoutDefaults,
+  writeScenario,
+} from '@socket-tester/runner';
+import {
+  type ConnectionConfig,
   connectionConfigSchema,
   environmentSchema,
   outgoingSchema,
+  proxySchema,
   savedConnectionSchema,
   signInSchema,
 } from '@socket-tester/schema';
@@ -20,12 +33,18 @@ import { type Access, BusyError, MIN_PASSWORD_LENGTH, REMEMBER_MS } from './acce
 import { Attempts } from './attempts.ts';
 import type { Env } from './env.ts';
 import { COOKIE, type Doorman, type Identity } from './identity.ts';
+import type { Jobs } from './jobs.ts';
+import type { Live } from './live.ts';
+import type { Recordings } from './recordings.ts';
+import type { Scenarios } from './scenarios.ts';
 import type { WebFile } from './web.ts';
 import type { Workspaces } from './workspace.ts';
 
 export const VERSION = '2.0.0';
 /** Room for the biggest message once it is written as base64 inside JSON. */
 const MAX_BODY_BYTES = 15 * 1024 * 1024;
+/** A comparison lasts a minute at most, and this is more than anyone can read. */
+const MAX_COMPARED = 20_000;
 
 const STATUS: Record<string, ContentfulStatusCode> = {
   NOT_FOUND: 404,
@@ -38,6 +57,9 @@ const STATUS: Record<string, ContentfulStatusCode> = {
   SECRET: 409,
   MISSING_VARIABLE: 409,
   LAST_ONE: 409,
+  NOT_HERE: 409,
+  NOT_A_RECORDING: 400,
+  BAD_SCENARIO: 400,
 };
 
 export interface AppContext {
@@ -47,6 +69,11 @@ export interface AppContext {
   registry: Registry;
   testServers: TestServers;
   workspaces: Workspaces;
+  recordings: Recordings;
+  /** Everyone's on a server of your own, or one per visitor on a public one. */
+  scenariosOf: (owner: string) => Scenarios;
+  jobs: Jobs;
+  live: Live;
   /** The interface, or null when it is not built. */
   web: Map<string, WebFile> | null;
   /** Address of this same server, seen from the inside. */
@@ -62,6 +89,17 @@ const keySchema = z.object({ name: z.string().trim().min(1).max(100) });
 const openSchema = z.object({
   config: connectionConfigSchema,
   environment: z.string().nullable().default(null),
+});
+const nameSchema = z.string().trim().min(1).max(100);
+const textSchema = z.string().max(1024 * 1024);
+const path = z.array(z.union([z.string(), z.number().int()])).max(50);
+const compareSchema = z.object({
+  recording: z.string(),
+  /** Another address for the same messages. Empty uses the one of the recording. */
+  url: z.string().max(10_000).default(''),
+  environment: z.string().nullable().default(null),
+  look: z.enum(['values', 'shape']).default('values'),
+  ignore: z.array(z.string().max(200)).max(100).default([]),
 });
 const rangeSchema = z.object({
   after: z.coerce.number().int().min(0).default(0),
@@ -86,6 +124,10 @@ export function createApp({
   registry,
   testServers,
   workspaces,
+  recordings,
+  scenariosOf,
+  jobs,
+  live,
   web,
   origin,
 }: AppContext): Hono<HonoEnv> {
@@ -111,6 +153,7 @@ export function createApp({
   );
   app.onError((error, c) => {
     if (error instanceof EngineError) return fail(c, STATUS[error.code] ?? 502, error.code, error.message);
+    if (error instanceof ScenarioError) return fail(c, 400, 'BAD_SCENARIO', error.message);
     if (error instanceof BusyError) return fail(c, 503, 'BUSY', 'Too many people are signing in. Try again.');
     if (error instanceof HTTPException)
       return fail(c, error.status as ContentfulStatusCode, 'BAD_REQUEST', error.message);
@@ -279,6 +322,12 @@ export function createApp({
     if (!connection) throw new EngineError('NOT_FOUND', 'That connection does not exist.');
     return connection;
   };
+  /** One that we opened, and not one of an app that passes through here. */
+  const findOwn = (c: Context<HonoEnv>) => {
+    const session = find(c);
+    if (session instanceof Connection) return session;
+    throw new EngineError('WRONG_KIND', 'This connection belongs to your app, and only the app can do that.');
+  };
   app.get('/api/connections', (c) =>
     c.json(registry.list(c.get('identity').owner).map((connection) => connection.snapshot())),
   );
@@ -309,7 +358,7 @@ export function createApp({
     });
   });
   app.post('/api/connections/:id/messages', async (c) => {
-    const connection = find(c);
+    const connection = findOwn(c);
     await connection.send(await readJson(c, outgoingSchema));
     return c.body(null, 202);
   });
@@ -320,10 +369,219 @@ export function createApp({
     return c.json(connection.snapshot());
   });
   app.post('/api/connections/:id/open', (c) => {
-    const connection = find(c);
+    const connection = findOwn(c);
     connection.open();
     return c.json(connection.snapshot());
   });
+
+  app.post('/api/connections/:id/held/:held', async (c) => {
+    const session = find(c);
+    if (!(session instanceof InterceptedSession))
+      throw new EngineError('NOT_FOUND', 'Nothing is waiting here.');
+    const { action, data } = await readJson(
+      c,
+      z.object({ action: z.enum(['send', 'drop']), data: z.string().max(MAX_BODY_BYTES).optional() }),
+    );
+    session.decide(c.req.param('held'), action, data);
+    return c.json(session.snapshot());
+  });
+
+  app.post('/api/proxies', async (c) => {
+    const key = workspaceOf(c).saveProxy(await readJson(c, proxySchema));
+    return c.json({ key }, 201);
+  });
+  app.put('/api/proxies/:key', async (c) => {
+    const key = workspaceOf(c).saveProxy(await readJson(c, proxySchema), c.req.param('key'));
+    return c.json({ key });
+  });
+  app.delete('/api/proxies/:key', (c) => {
+    const { owner } = c.get('identity');
+    const key = c.req.param('key');
+    workspaces.for(owner).removeProxy(key);
+    // The apps that were using it are cut too, because the address does not exist any more.
+    for (const session of registry.list(owner)) {
+      if (session.snapshot().proxy?.key === key) registry.remove(owner, session.id);
+    }
+    return c.body(null, 204);
+  });
+
+  app.post('/api/connections/:id/recording', async (c) => {
+    const { name } = await readJson(c, z.object({ name: nameSchema }));
+    const id = recordings.start(find(c), name);
+    live.libraryChanged(null);
+    return c.json({ id }, 201);
+  });
+  app.delete('/api/connections/:id/recording', async (c) => {
+    const id = await recordings.stop(find(c));
+    live.libraryChanged(null);
+    return id ? c.json({ id }) : fail(c, 404, 'NOT_FOUND', 'This session is not being recorded.');
+  });
+  app.get('/api/recordings', async (c) => c.json(await recordings.list()));
+  app.post('/api/recordings', bodyLimit({ maxSize: MAX_BODY_BYTES }), async (c) => {
+    const id = recordings.add(await c.req.text());
+    live.libraryChanged(null);
+    return c.json({ id }, 201);
+  });
+  app.get('/api/recordings/:id', (c) => c.json(recordings.header(c.req.param('id'))));
+  app.get('/api/recordings/:id/messages', async (c) => {
+    const { after, limit } = parse(rangeSchema, c.req.query());
+    return c.json(await recordings.messages(c.req.param('id'), after, limit));
+  });
+  app.get('/api/recordings/:id/file', (c) => {
+    const id = c.req.param('id');
+    const file = createReadStream(recordings.path(id));
+    c.header('Content-Type', 'application/x-ndjson');
+    c.header('Content-Disposition', `attachment; filename="${id}"`);
+    return c.body(Readable.toWeb(file) as ReadableStream);
+  });
+  app.delete('/api/recordings/:id', async (c) => {
+    await recordings.remove(c.req.param('id'));
+    live.libraryChanged(null);
+    return c.body(null, 204);
+  });
+
+  const mine = (c: Context<HonoEnv>) => scenariosOf(c.get('identity').owner);
+  const scenariosChanged = (c: Context<HonoEnv>) =>
+    live.libraryChanged(env.SOCKET_TESTER_MODE === 'public' ? c.get('identity').owner : null);
+  app.get('/api/scenarios', (c) => c.json(mine(c).list()));
+  app.get('/api/scenarios/:id', (c) => c.json({ text: mine(c).text(c.req.param('id')) }));
+  app.post('/api/scenarios', async (c) => {
+    const input = await readJson(
+      c,
+      z.union([
+        z.object({ name: nameSchema, text: textSchema }),
+        z.object({ name: nameSchema, recording: z.string() }),
+        /** Begins with one message of a session. */
+        z.object({ name: nameSchema, connection: z.string(), seq: z.number().int() }),
+      ]),
+    );
+    const id = mine(c).create(input.name, await firstText(c, input));
+    scenariosChanged(c);
+    return c.json({ id }, 201);
+  });
+  const messageOf = (c: Context<HonoEnv>, connection: string, seq: number) => {
+    const session = registry.get(c.get('identity').owner, connection);
+    const [message] = session?.log.after(seq - 1, 1) ?? [];
+    if (!session || message?.seq !== seq || message.direction === 'system') {
+      throw new EngineError('NOT_FOUND', 'That message is no longer in memory.');
+    }
+    return { session, message };
+  };
+  const firstText = async (
+    c: Context<HonoEnv>,
+    input: { name: string } & (
+      | { text: string }
+      | { recording: string }
+      | { connection: string; seq: number }
+    ),
+  ): Promise<string> => {
+    if ('text' in input) return input.text;
+    if ('recording' in input) {
+      const { config } = recordings.header(input.recording);
+      return scenarioFrom(
+        input.name,
+        config,
+        await recordings.messages(input.recording, 0, MAX_COMPARED),
+        config,
+      );
+    }
+    const { session, message } = messageOf(c, input.connection, input.seq);
+    return writeScenario({
+      name: input.name,
+      connect: withoutDefaults(session.config),
+      steps: [stepFrom(message)],
+    });
+  };
+  app.put('/api/scenarios/:id', async (c) => {
+    const { text } = await readJson(c, z.object({ text: textSchema }));
+    mine(c).save(c.req.param('id'), text);
+    scenariosChanged(c);
+    return c.body(null, 204);
+  });
+  app.delete('/api/scenarios/:id', (c) => {
+    mine(c).remove(c.req.param('id'));
+    scenariosChanged(c);
+    return c.body(null, 204);
+  });
+  app.post('/api/scenarios/:id/steps', async (c) => {
+    const { connection, seq } = await readJson(
+      c,
+      z.object({ connection: z.string(), seq: z.number().int() }),
+    );
+    const id = c.req.param('id');
+    const { message } = messageOf(c, connection, seq);
+    // Read first, so a file with mistakes is not made worse.
+    mine(c).read(id);
+    mine(c).save(id, addStep(mine(c).text(id), stepFrom(message)));
+    scenariosChanged(c);
+    return c.body(null, 204);
+  });
+  app.post('/api/scenarios/:id/accept', async (c) => {
+    const input = await readJson(c, z.object({ step: z.number().int().min(0), path, value: z.unknown() }));
+    const id = c.req.param('id');
+    mine(c).save(id, acceptValue(mine(c).text(id), input.step, input.path, input.value));
+    scenariosChanged(c);
+    return c.body(null, 204);
+  });
+
+  /** Opens a session for a job. It stays after the job, to look at its messages, until the next one like it. */
+  const lastOf = new Map<string, string>();
+  const openFor = (owner: string, about: string, config: ConnectionConfig, environment: string | null) => {
+    const workspace = workspaces.for(owner);
+    if (environment) workspace.environmentName(environment);
+    return () => {
+      const place = `${owner}/${about}`;
+      const last = lastOf.get(place);
+      if (last) registry.remove(owner, last);
+      const connection = registry.create(owner, config, {
+        environment,
+        variables: workspace.variables(environment),
+        renew: () => workspace.renewFor(config, environment),
+      });
+      lastOf.set(place, connection.id);
+      return connection;
+    };
+  };
+  app.post('/api/scenarios/:id/run', async (c) => {
+    const { environment } = await readJson(
+      c,
+      z.object({ environment: z.string().nullable().default(null) }),
+      {},
+    );
+    const { owner } = c.get('identity');
+    const id = c.req.param('id');
+    const scenario = mine(c).read(id);
+    const config =
+      typeof scenario.connect === 'string'
+        ? workspaces.for(owner).connection(scenario.connect)
+        : scenario.connect;
+    if (!config)
+      throw new ScenarioError(`There is no saved connection called ${String(scenario.connect)}`, null);
+    const open = openFor(owner, id, { ...config, name: scenario.name }, environment);
+    return c.json(jobs.runScenario(owner, id, scenario, open), 201);
+  });
+  app.post('/api/comparisons', async (c) => {
+    const input = await readJson(c, compareSchema);
+    const { owner } = c.get('identity');
+    const header = recordings.header(input.recording);
+    const messages = await recordings.messages(input.recording, 0, MAX_COMPARED);
+    const config = parse(connectionConfigSchema, {
+      ...header.config,
+      name: header.name,
+      ...(input.url && { url: input.url }),
+    });
+    const open = openFor(owner, input.recording, config, input.environment);
+    return c.json(jobs.compare(owner, input.recording, messages, input, open), 201);
+  });
+  app.get('/api/jobs/:id', (c) => {
+    const job = jobs.get(c.get('identity').owner, c.req.param('id'));
+    return job ? c.json(job) : fail(c, 404, 'NOT_FOUND', 'That result does not exist any more.');
+  });
+  app.delete('/api/jobs/:id', (c) =>
+    jobs.stop(c.get('identity').owner, c.req.param('id'))
+      ? c.body(null, 204)
+      : fail(c, 404, 'NOT_FOUND', 'That result does not exist any more.'),
+  );
 
   app.get('*', (c) => {
     if (c.req.path.startsWith('/api/')) return c.notFound();

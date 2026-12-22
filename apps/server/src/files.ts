@@ -1,9 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
+import { withoutDefaults } from '@socket-tester/runner';
 import {
-  type ConnectionConfig,
-  connectionConfigSchema,
   type SavedConnection,
   type SavedConnectionInput,
   savedConnectionSchema,
@@ -27,10 +25,8 @@ export interface SavedStore {
   remove(id: string): boolean;
 }
 
-export const fileNameOf = (
-  { name, config }: SavedConnectionInput,
-  taken: (file: string) => boolean,
-): string => {
+/** A file name made from what the person wrote, with a number when it is taken. */
+export function freeName(name: string, end: string, other: string, taken: (file: string) => boolean): string {
   const slug =
     name
       .normalize('NFKD')
@@ -38,12 +34,15 @@ export const fileNameOf = (
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
-      .slice(0, 80) || 'connection';
+      .slice(0, 80) || other;
   for (let number = 1; ; number++) {
-    const file = `${slug}${number > 1 ? `-${number}` : ''}.${SHORT[config.protocol]}.yaml`;
+    const file = `${slug}${number > 1 ? `-${number}` : ''}${end}`;
     if (!taken(file)) return file;
   }
-};
+}
+
+const fileNameOf = ({ name, config }: SavedConnectionInput, taken: (file: string) => boolean) =>
+  freeName(name, `.${SHORT[config.protocol]}.yaml`, 'connection', taken);
 
 /** One YAML file per connection. They can be edited by hand and kept in Git. */
 export class SavedFiles implements SavedStore {
@@ -115,12 +114,4 @@ export class SavedInMemory implements SavedStore {
   remove(id: string): boolean {
     return this.#items.delete(id);
   }
-}
-
-/** Short files are easier to read and to compare. */
-function withoutDefaults(config: ConnectionConfig): object {
-  const { protocol, url } = config;
-  const defaults: Record<string, unknown> = connectionConfigSchema.parse({ protocol, url });
-  const changed = Object.entries(config).filter(([key, value]) => !isDeepStrictEqual(value, defaults[key]));
-  return { protocol, url, ...Object.fromEntries(changed) };
 }

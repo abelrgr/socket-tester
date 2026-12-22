@@ -17,7 +17,12 @@ export function Shell() {
   const online = useLive((state) => state.online);
   const [searching, setSearching] = useState(false);
   const navigate = useNavigate();
-  const inDocs = useLocation().pathname.startsWith('/docs');
+  const { pathname } = useLocation();
+  const place = pathname.startsWith('/docs')
+    ? 'docs'
+    : pathname.startsWith('/scenarios')
+      ? 'scenarios'
+      : 'sessions';
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -40,14 +45,17 @@ export function Shell() {
           Socket Tester
         </Link>
         <nav aria-label={t('Main')} className="flex flex-wrap gap-1">
-          <Link to="/" className={item} aria-current={inDocs ? undefined : 'page'}>
+          <Link to="/" className={item} aria-current={place === 'sessions' ? 'page' : undefined}>
             {t('Sessions')}
+          </Link>
+          <Link to="/scenarios" className={item} aria-current={place === 'scenarios' ? 'page' : undefined}>
+            {t('Scenarios')}
           </Link>
           <Link
             to="/docs/$page"
             params={{ page: 'first-connection' }}
             className={item}
-            aria-current={inDocs ? 'page' : undefined}
+            aria-current={place === 'docs' ? 'page' : undefined}
           >
             {t('Docs')}
           </Link>

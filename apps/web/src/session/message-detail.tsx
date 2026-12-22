@@ -1,13 +1,12 @@
-import type { ConnectionSnapshot, MessageRecord } from '@socket-tester/schema';
-import { useMemo, useState } from 'react';
+import type { MessageRecord } from '@socket-tester/schema';
+import { type ReactNode, useMemo, useState } from 'react';
 import { bodyOf, type MessageList, summaryOf } from '../lib/messages.ts';
 import { formatClock, formatSize, useText } from '../lib/text.ts';
-import { Button } from '../ui/button.tsx';
+
 import { Choice, CopyButton } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
 import { compareLines, type Line } from './compare-lines.ts';
-import { useDraft } from './draft.ts';
-import { describeNote } from './message-table.tsx';
+import { describeNote, fateName } from './message-table.tsx';
 
 type View = 'pretty' | 'raw' | 'hex' | 'diff';
 /** Showing more than this makes the page slow, and nobody reads it. The copy button always takes everything. */
@@ -17,17 +16,19 @@ const MAX_HEX_BYTES = 16 * 1024;
 export function MessageDetail({
   list,
   message,
-  connection,
+  isApp = false,
   onClose,
+  children,
 }: {
   list: MessageList;
   message: MessageRecord;
-  connection: ConnectionSnapshot;
+  isApp?: boolean;
   onClose: () => void;
+  /** Buttons for what can be done with it. */
+  children?: ReactNode;
 }) {
   const t = useText();
   const [view, setView] = useState<View>('pretty');
-  const edit = useDraft((state) => state.edit);
   const isSystem = message.direction === 'system';
   const previous = useMemo(
     () => (view === 'diff' ? findPrevious(list, message) : undefined),
@@ -37,10 +38,15 @@ export function MessageDetail({
   const name = isSystem
     ? t('Session')
     : summaryOf(message).type || (message.kind === 'binary' ? t('Binary') : t('Text'));
+  const at = { n: message.seq, time: formatClock(message.at) };
+  const sent = isApp ? t('Message {n}, from your app at {time}', at) : t('Message {n}, sent at {time}', at);
+  const received = isApp
+    ? t('Message {n}, from the server at {time}', at)
+    : t('Message {n}, received at {time}', at);
   const heading = {
-    in: t('Message {n}, received at {time}', { n: message.seq, time: formatClock(message.at) }),
-    out: t('Message {n}, sent at {time}', { n: message.seq, time: formatClock(message.at) }),
-    system: t('Line {n}, at {time}', { n: message.seq, time: formatClock(message.at) }),
+    in: received,
+    out: sent,
+    system: t('Line {n}, at {time}', at),
   }[message.direction];
 
   return (
@@ -120,16 +126,16 @@ export function MessageDetail({
               ].map(([key, value]) => (
                 <div key={key} className="flex flex-wrap gap-x-3 border-t border-line py-1.5">
                   <dt className="flex-[0_0_110px] text-mute">{key}</dt>
-                  <dd className="m-0 min-w-0 flex-1 font-mono [overflow-wrap:anywhere]">{String(value)}</dd>
+                  <dd className="m-0 min-w-0 flex-1 font-mono [overflow-wrap:anywhere]">
+                    {key === 'fate' ? fateName(String(value), t) : String(value)}
+                  </dd>
                 </div>
               ))}
             </dl>
           )}
           <div className="flex flex-wrap gap-2">
             <CopyButton text={message.data} />
-            {connection.config.protocol !== 'sse' && (
-              <Button onClick={() => edit(connection.id, message)}>{t('Edit and resend')}</Button>
-            )}
+            {children}
           </div>
         </>
       )}

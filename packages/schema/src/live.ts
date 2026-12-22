@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ConnectionSnapshot, MessageRecord } from './connection.ts';
+import type { Job } from './results.ts';
 
 /** Client to server, over /api/live. */
 export const liveCommandSchema = z.discriminatedUnion('type', [
@@ -20,6 +21,9 @@ export type LiveEvent =
   | { type: 'removed'; id: string }
   /** Saved connections, environments or sign-ins changed. Ask for them again. */
   | { type: 'workspace' }
+  /** A recording or a scenario was added, changed or deleted. */
+  | { type: 'library' }
+  | { type: 'job'; job: Job }
   /** `missed` counts messages that left memory before this browser could read them. */
   | { type: 'messages'; id: string; messages: MessageRecord[]; missed: number }
   | { type: 'error'; message: string };

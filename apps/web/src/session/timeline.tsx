@@ -1,5 +1,5 @@
-import { type PointerEvent, useEffect, useRef, useState } from 'react';
-import { BUCKET_MS, BUCKETS, type MessageList } from '../lib/messages.ts';
+import { type PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { BUCKET_MS, BUCKETS, type Bucket, type MessageList } from '../lib/messages.ts';
 import { useSettings } from '../lib/settings.ts';
 import { formatClock, useText } from '../lib/text.ts';
 
@@ -14,18 +14,21 @@ export function Timeline({
   list,
   range,
   onRange,
+  isStill,
 }: {
   list: MessageList;
   range: [number, number] | null;
   onRange: (range: [number, number] | null) => void;
+  isStill: boolean;
 }) {
   const t = useText();
   useSettings((state) => state.language);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
+    if (isStill) return;
     const timer = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(timer);
-  }, []);
+  }, [isStill]);
   const [drag, setDrag] = useState<[number, number] | null>(null);
   const area = useRef<SVGSVGElement>(null);
 
@@ -33,10 +36,12 @@ export function Timeline({
   const lastAt = Math.max(list.items.at(-1)?.at ?? 0, now);
   const frozen = useRef(lastAt);
   if (!range && !drag) frozen.current = lastAt;
-  const end = (Math.floor(frozen.current / BUCKET_MS) + 1) * BUCKET_MS;
-  const start = end - BUCKETS * BUCKET_MS;
-
-  const buckets = Array.from({ length: BUCKETS }, (_, index) => list.bucket(start + index * BUCKET_MS));
+  const live = (Math.floor(frozen.current / BUCKET_MS) + 1) * BUCKET_MS;
+  const whole = useMemo(() => (isStill ? spread(list) : null), [isStill, list, list.version]);
+  const end = whole?.end ?? live;
+  const start = whole?.start ?? live - BUCKETS * BUCKET_MS;
+  const buckets =
+    whole?.buckets ?? Array.from({ length: BUCKETS }, (_, index) => list.bucket(start + index * BUCKET_MS));
   const most = Math.max(1, ...buckets.map((one) => Math.max(one?.sent ?? 0, one?.received ?? 0)));
   // A square root keeps small messages visible next to a big one.
   const size = (bytes: number, full: number) =>
@@ -58,7 +63,9 @@ export function Timeline({
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         preserveAspectRatio="none"
         role="img"
-        aria-label={t('Bytes sent and received in the last 4 minutes')}
+        aria-label={
+          isStill ? t('Bytes sent and received') : t('Bytes sent and received in the last 4 minutes')
+        }
         className="block h-[88px] w-full cursor-crosshair touch-pan-y"
         onPointerDown={(event) => {
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -69,7 +76,7 @@ export function Timeline({
         onPointerUp={() => {
           if (!drag) return;
           const [from, to] = [Math.min(...drag), Math.max(...drag)];
-          onRange(to - from > BUCKET_MS / 2 ? [from, to] : null);
+          onRange(to - from > (end - start) / BUCKETS / 2 ? [from, to] : null);
           setDrag(null);
         }}
         onPointerCancel={() => setDrag(null)}
@@ -79,7 +86,7 @@ export function Timeline({
           const up = size(one.sent, UP - 1);
           const down = size(one.received, DOWN - 1);
           return (
-            <g key={start + index * BUCKET_MS}>
+            <g key={start + index * ((end - start) / BUCKETS)}>
               <rect x={index * STEP} y={UP - 0.5 - up} width={STEP - 2} height={up} fill="var(--sent-fill)" />
               <rect
                 x={index * STEP}
@@ -114,4 +121,19 @@ export function Timeline({
       </div>
     </div>
   );
+}
+
+/** All the messages in the width of the screen, however long they took. */
+function spread(list: MessageList): { start: number; end: number; buckets: (Bucket | undefined)[] } {
+  const start = list.items[0]?.at ?? 0;
+  const end = Math.max(start + 1_000, list.items.at(-1)?.at ?? 0) + 1;
+  const buckets: (Bucket | undefined)[] = Array(BUCKETS).fill(undefined);
+  for (const { at, direction, size } of list.items) {
+    if (direction === 'system') continue;
+    const index = Math.floor(((at - start) / (end - start)) * BUCKETS);
+    const bucket = buckets[index] ?? { sent: 0, received: 0 };
+    buckets[index] = bucket;
+    bucket[direction === 'out' ? 'sent' : 'received'] += size;
+  }
+  return { start, end, buckets };
 }

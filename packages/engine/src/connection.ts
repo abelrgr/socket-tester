@@ -5,6 +5,7 @@ import {
   type ConnectionSnapshot,
   type ConnectionState,
   type Failure,
+  isAddressFor,
   MAX_MESSAGE_BYTES,
   type MessageRecord,
   type Outgoing,
@@ -19,6 +20,7 @@ import { MessageLog } from './message-log.ts';
 import { openMqtt } from './mqtt.ts';
 import type { NetworkPolicy } from './policy.ts';
 import { RoundTrips } from './round-trips.ts';
+import type { Session, SessionEvents } from './session.ts';
 import { openSocketIo } from './socketio.ts';
 import { openSse, type SseMemory } from './sse.ts';
 import { fillConfig, filler, fillMessage, type VariableSource, visibleFiller } from './variables.ts';
@@ -46,13 +48,6 @@ const STABLE_MS = 5_000;
 /** How long the server has to answer our goodbye. */
 const CLOSE_GRACE_MS = 2_000;
 
-interface Events {
-  /** State, steps or failure changed. */
-  change: [];
-  /** There is at least one new line in the log. */
-  message: [];
-}
-
 export interface ConnectionOptions {
   policy: NetworkPolicy;
   limits?: EngineLimits;
@@ -68,7 +63,7 @@ const NO_VARIABLES: VariableSource = { get: () => undefined };
 const SECURE = ['wss:', 'https:', 'mqtts:', 'amqps:'];
 
 /** One session: it connects, keeps the messages, and connects again when the link breaks. */
-export class Connection extends EventEmitter<Events> {
+export class Connection extends EventEmitter<SessionEvents> implements Session {
   readonly id: string;
   readonly config: ConnectionConfig;
   readonly environment: string | null;
@@ -91,6 +86,9 @@ export class Connection extends EventEmitter<Events> {
   #openedAt = 0;
   /** Set while the person wants this closed, so nothing reconnects behind their back. */
   #leaving = false;
+  #recording: string | null = null;
+  /** The network is cut on purpose until this moment, in milliseconds since 1970. */
+  #cutUntil = 0;
   /** New credentials are tried once per connection, not forever. */
   #renewed = false;
   #adapter: Adapter | null = null;
@@ -121,6 +119,8 @@ export class Connection extends EventEmitter<Events> {
       id: this.id,
       config: this.config,
       environment: this.environment,
+      recording: this.#recording,
+      proxy: null,
       state: this.#state,
       steps: this.#steps,
       failure: this.#failure,
@@ -177,10 +177,24 @@ export class Connection extends EventEmitter<Events> {
         event: shown.event,
         data: JSON.stringify(shown.args),
         size,
+        // Kept to be able to send it again the same way.
+        ...(shown.ack && { meta: { ack: true } }),
       });
     } else if (shown.kind === 'text' || shown.kind === 'binary') {
       this.#record({ direction: 'out', kind: shown.kind, data: shown.data, size });
     }
+  }
+
+  /** Only to show it. Who writes the file is somebody else. */
+  setRecording(file: string | null): void {
+    this.#recording = file;
+    this.emit('change');
+  }
+
+  /** As if the cable was pulled out: no goodbye, and nothing gets through for a while. */
+  cutNetwork(ms: number): void {
+    this.#cutUntil = Date.now() + ms;
+    this.#adapter?.destroy();
   }
 
   /** Ends the session on purpose. It can be opened again. */
@@ -222,7 +236,7 @@ export class Connection extends EventEmitter<Events> {
     try {
       config = fillConfig(this.config, this.#variables);
       const parsed = URL.parse(config.url);
-      if (!parsed)
+      if (!parsed || !isAddressFor(config.protocol, config.url))
         throw new EngineError('BAD_ADDRESS', 'The address is not valid once its variables are in place.');
       url = parsed;
     } catch (error) {
@@ -351,7 +365,7 @@ export class Connection extends EventEmitter<Events> {
     }
     // Random part, so many clients do not come back at the same instant.
     const ceiling = Math.min(maxDelayMs, baseDelayMs * 2 ** Math.min(this.#attempts, 20));
-    const delay = Math.round(ceiling * (0.5 + Math.random() * 0.5));
+    const delay = Math.max(this.#cutUntil - Date.now(), Math.round(ceiling * (0.5 + Math.random() * 0.5)));
     this.#attempts++;
     this.#retryAt = Date.now() + delay;
     this.#note('retrying', { inMs: delay, attempt: this.#attempts });

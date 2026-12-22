@@ -1,11 +1,14 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EngineError, type NetworkPolicy, type VariableSource } from '@socket-tester/engine';
 import {
+  type AppProxy,
   type ConnectionConfig,
   type EnvironmentInput,
+  type ProxyInput,
+  proxySchema,
   type SavedConnectionInput,
   type SignIn,
   type SignInInput,
@@ -20,6 +23,7 @@ import { noToken, signIn } from './sign-in.ts';
 const MAX_SAVED = 1_000;
 const MAX_ENVIRONMENTS = 50;
 const MAX_SIGN_INS = 50;
+const MAX_PROXIES = 50;
 /** Renewed this long before the end, or in the last fifth of a short life. */
 const EARLY_MS = 60_000;
 const RETRY_MS = 30_000;
@@ -40,6 +44,7 @@ const storedSchema = z.object({
       z.object({ id: z.string(), expiresAt: z.number().nullable(), error: z.string().nullable() }),
     ),
   ),
+  proxies: z.array(z.intersection(proxySchema, z.object({ key: z.string() }))).default([]),
 });
 type Stored = z.infer<typeof storedSchema>;
 type StoredEnvironment = Stored['environments'][number];
@@ -69,6 +74,7 @@ export class Workspace extends EventEmitter<Events> {
       version: 1,
       environments: [{ id: randomUUID(), name: 'Default', variables: [] }],
       signIns: [],
+      proxies: [],
     };
     for (const one of this.#stored.signIns) this.#schedule(one);
   }
@@ -86,6 +92,7 @@ export class Workspace extends EventEmitter<Events> {
         })),
       })),
       signIns: this.#stored.signIns,
+      proxies: this.#stored.proxies,
     };
   }
 
@@ -174,6 +181,33 @@ export class Workspace extends EventEmitter<Events> {
     const entry = this.#stored.signIns.find((one) => one.id === id);
     if (!entry) throw missing('sign-in');
     return this.#renew(entry);
+  }
+
+  /** Changing one works at once for the apps that are already connected through it. */
+  saveProxy(input: ProxyInput, key?: string): string {
+    const { proxies } = this.#stored;
+    const current = proxies.find((one) => one.key === key);
+    if (key && !current) throw missing('address');
+    if (!key && proxies.length >= MAX_PROXIES) throw full('addresses');
+    const proxy = current ?? { ...input, key: randomBytes(12).toString('base64url') };
+    if (current) Object.assign(current, input);
+    else proxies.push(proxy);
+    this.#save();
+    return proxy.key;
+  }
+
+  removeProxy(key: string): void {
+    if (!this.#stored.proxies.some((one) => one.key === key)) throw missing('address');
+    this.#stored.proxies = this.#stored.proxies.filter((one) => one.key !== key);
+    this.#save();
+  }
+
+  proxy(key: string): AppProxy | undefined {
+    return this.#stored.proxies.find((one) => one.key === key);
+  }
+
+  connection(id: string): ConnectionConfig | undefined {
+    return this.#saved.list().saved.find((one) => one.id === id)?.config;
   }
 
   /** New tokens for the variables this connection uses. False when there is nothing to renew. */
@@ -280,6 +314,12 @@ export class Workspaces {
       if (oldest) this.#remove(...oldest);
     }
     return workspace;
+  }
+
+  /** Whose address this is. The owner is SHARED when everyone uses the same workspace. */
+  findProxy(key: string): { owner: string; workspace: Workspace } | undefined {
+    for (const [owner, workspace] of this.#items) if (workspace.proxy(key)) return { owner, workspace };
+    return undefined;
   }
 
   removeOwner(owner: string): void {

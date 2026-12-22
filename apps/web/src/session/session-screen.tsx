@@ -1,22 +1,21 @@
 import type { ConnectionSnapshot } from '@socket-tester/schema';
 import { Navigate, useParams } from '@tanstack/react-router';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { api } from '../lib/api.ts';
 import { messagesOf, put, startWatching, useLive } from '../lib/live.ts';
-import type { Direction } from '../lib/messages.ts';
 import { nameOf, PROTOCOLS, shortAddress } from '../lib/protocols.ts';
 import { change, useSettings } from '../lib/settings.ts';
-import { formatMs, useText } from '../lib/text.ts';
+import { useText } from '../lib/text.ts';
 import { Button } from '../ui/button.tsx';
-import { Choice, Problem, useAction } from '../ui/controls.tsx';
+import { Problem, useAction } from '../ui/controls.tsx';
+import { AddToScenario } from './add-to-scenario.tsx';
+import { AppControl } from './app-control.tsx';
 import { Composer } from './composer.tsx';
+import { useDraft } from './draft.ts';
+import { MessageBrowser } from './message-browser.tsx';
 import { MessageDetail } from './message-detail.tsx';
-import { MessageTable } from './message-table.tsx';
 import { Sidebar } from './sidebar.tsx';
 import { StepList } from './step-list.tsx';
-import { Timeline } from './timeline.tsx';
-import { TopicTree } from './topic-tree.tsx';
-import { useFiltered } from './use-filtered.ts';
 
 export function SessionScreen() {
   const { id } = useParams({ from: '/sessions/$id' });
@@ -30,21 +29,14 @@ function Session({ connection }: { connection: ConnectionSnapshot }) {
   const { id, config } = connection;
   const t = useText();
   const list = messagesOf(id);
+  const isApp = connection.proxy !== null;
+  const edit = useDraft((state) => state.edit);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [adding, setAdding] = useState<number | null>(null);
   useEffect(() => startWatching(id), [id]);
   useSyncExternalStore(list.subscribe, list.getVersion);
-
-  const [text, setText] = useState('');
-  const [direction, setDirection] = useState<Direction>('all');
-  const [range, setRange] = useState<[number, number] | null>(null);
-  const [selected, setSelected] = useState<number | null>(null);
-  const [view, setView] = useState<'messages' | 'topics'>('messages');
-  const filter = useMemo(() => ({ text, direction, range }), [text, direction, range]);
-  const shown = useFiltered(list, filter);
-  const isFiltered = text.trim() !== '' || direction !== 'all' || range !== null;
   const message = selected === null ? undefined : list.items.find((one) => one.seq === selected);
-  const hasTopics = config.protocol === 'mqtt' || config.protocol === 'amqp';
 
-  const { rttP50Ms, rttP99Ms, pingMs } = connection.stats;
   return (
     <div className="flex h-full flex-wrap items-stretch max-lg:h-auto">
       <Sidebar current={id} />
@@ -52,81 +44,15 @@ function Session({ connection }: { connection: ConnectionSnapshot }) {
         <SessionHeader connection={connection} />
         {connection.state === 'open' || list.items.length > 0 ? (
           <>
-            <section aria-label={t('Timeline')} className="shrink-0 border-b border-line bg-panel px-4 py-3">
-              <div className="mb-2 flex flex-wrap justify-between gap-x-4 text-sm text-mute">
-                <span>
-                  <strong className="text-sent">{t('Sent')}</strong> {t('above the line,')}{' '}
-                  <strong className="text-received">{t('received')}</strong> {t('below.')}
-                </span>
-                <span>
-                  {rttP50Ms !== null && rttP99Ms !== null
-                    ? t('Round trip p50 {p50}, p99 {p99}', {
-                        p50: formatMs(rttP50Ms),
-                        p99: formatMs(rttP99Ms),
-                      })
-                    : pingMs !== null
-                      ? t('Ping {ms}', { ms: formatMs(pingMs) })
-                      : ''}
-                </span>
-              </div>
-              <Timeline list={list} range={range} onRange={setRange} />
-            </section>
-            <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
-              {hasTopics && (
-                <Choice
-                  label={t('View')}
-                  hideLabel
-                  options={[
-                    ['messages', t('Messages')],
-                    ['topics', t('Topics')],
-                  ]}
-                  value={view}
-                  onChange={setView}
-                />
-              )}
-              <input
-                type="search"
-                aria-label={t('Filter messages')}
-                placeholder={
-                  hasTopics ? t('topic:greenhouse or any text') : t('type:order.updated or any text')
-                }
-                className="field flex-[1_1_200px]"
-                value={text}
-                onChange={(event) => setText(event.target.value)}
-              />
-              <Choice
-                label={t('Direction')}
-                hideLabel
-                options={[
-                  ['all', t('All')],
-                  ['out', t('Sent')],
-                  ['in', t('Received')],
-                ]}
-                value={direction}
-                onChange={setDirection}
-              />
-              {range && <Button onClick={() => setRange(null)}>{t('Show all times')}</Button>}
-              <Button
-                onClick={() => {
-                  list.clear();
-                  setSelected(null);
-                }}
-              >
-                {t('Clear')}
-              </Button>
-            </div>
-            {view === 'topics' ? (
-              <TopicTree list={list} onPick={(record) => setSelected(record.seq)} />
-            ) : (
-              <MessageTable
-                list={list}
-                shown={shown}
-                isFiltered={isFiltered}
-                selected={selected}
-                onSelect={setSelected}
-              />
-            )}
-            <Composer connection={connection} />
+            <MessageBrowser
+              list={list}
+              protocol={config.protocol}
+              stats={connection.stats}
+              isApp={isApp}
+              selected={selected}
+              onSelect={setSelected}
+            />
+            {isApp ? <AppControl connection={connection} /> : <Composer connection={connection} />}
           </>
         ) : (
           <div className="flex-1 p-6">
@@ -137,13 +63,14 @@ function Session({ connection }: { connection: ConnectionSnapshot }) {
         )}
       </main>
       {message && (
-        <MessageDetail
-          list={list}
-          message={message}
-          connection={connection}
-          onClose={() => setSelected(null)}
-        />
+        <MessageDetail list={list} message={message} isApp={isApp} onClose={() => setSelected(null)}>
+          {!isApp && config.protocol !== 'sse' && (
+            <Button onClick={() => edit(id, message)}>{t('Edit and resend')}</Button>
+          )}
+          <Button onClick={() => setAdding(message.seq)}>{t('Add to a scenario')}</Button>
+        </MessageDetail>
       )}
+      {adding !== null && <AddToScenario connection={id} seq={adding} onClose={() => setAdding(null)} />}
     </div>
   );
 }
@@ -154,8 +81,10 @@ function SessionHeader({ connection }: { connection: ConnectionSnapshot }) {
   const origins = useSettings((settings) => settings.origins);
   const saved = useLive((live) => live.workspace?.saved);
   const origin = saved?.find((one) => one.id === origins[id]);
-  const act = useAction(async (what: 'close' | 'reopen' | 'remove' | 'save') => {
+  const act = useAction(async (what: 'close' | 'reopen' | 'remove' | 'save' | 'record' | 'stopRecording') => {
     if (what === 'remove') return api.remove(id);
+    if (what === 'record') return api.record(id, nameOf(config).slice(0, 100));
+    if (what === 'stopRecording') return api.stopRecording(id);
     if (what === 'save') {
       const name = nameOf(config);
       const { id: file } = await api.save({ name, config: { ...config, name }, messages: [] });
@@ -164,6 +93,8 @@ function SessionHeader({ connection }: { connection: ConnectionSnapshot }) {
     put(await api[what](id));
   });
   const isLive = state !== 'closed' && state !== 'failed';
+  const isApp = connection.proxy !== null;
+  const canRecord = useLive((live) => live.session?.mode !== 'public');
   return (
     <div className="flex shrink-0 flex-col gap-2 border-b border-line px-4 py-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -171,7 +102,17 @@ function SessionHeader({ connection }: { connection: ConnectionSnapshot }) {
         <span className="min-w-0 flex-[1_1_160px] truncate font-mono text-sm text-mute" title={config.url}>
           {shortAddress(config.url)}
         </span>
-        {!origin && saved && (
+        {canRecord && (
+          <Button
+            disabled={act.busy}
+            aria-pressed={connection.recording !== null}
+            onClick={() => act.start(connection.recording ? 'stopRecording' : 'record')}
+          >
+            {connection.recording && <span aria-hidden="true" className="size-2 rounded-full bg-bad" />}
+            {connection.recording ? t('Stop recording') : t('Record')}
+          </Button>
+        )}
+        {!origin && saved && !isApp && (
           <Button disabled={act.busy} onClick={() => act.start('save')}>
             {t('Save')}
           </Button>
@@ -185,9 +126,11 @@ function SessionHeader({ connection }: { connection: ConnectionSnapshot }) {
             <Button disabled={act.busy} onClick={() => act.start('remove')}>
               {t('Close session')}
             </Button>
-            <Button look="primary" disabled={act.busy} onClick={() => act.start('reopen')}>
-              {t('Connect again')}
-            </Button>
+            {!isApp && (
+              <Button look="primary" disabled={act.busy} onClick={() => act.start('reopen')}>
+                {t('Connect again')}
+              </Button>
+            )}
           </>
         )}
       </div>

@@ -15,8 +15,10 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",
+    "@socket-tester/cli": "workspace:*",
     "@socket-tester/engine": "workspace:*",
     "@socket-tester/mock": "workspace:*",
+    "@socket-tester/runner": "workspace:*",
     "@socket-tester/schema": "workspace:*",
     "hono": "^5.0.4",
     "ws": "^8.23.4",

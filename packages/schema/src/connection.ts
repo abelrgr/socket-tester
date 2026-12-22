@@ -61,25 +61,38 @@ const common = {
   matchBy: z.string().max(100).default('id'),
 };
 
-const urlWith = (...protocols: string[]) =>
+const SCHEMES = {
+  websocket: ['ws:', 'wss:'],
+  socketio: ['http:', 'https:', 'ws:', 'wss:'],
+  sse: ['http:', 'https:'],
+  mqtt: ['mqtt:', 'mqtts:', 'ws:', 'wss:'],
+  amqp: ['amqp:', 'amqps:'],
+} as const;
+
+/** Checked when it is written, and again when its variables have their values. */
+export function isAddressFor(protocol: keyof typeof SCHEMES, address: string): boolean {
+  const url = URL.parse(address);
+  const schemes: readonly string[] = SCHEMES[protocol];
+  return url !== null && schemes.includes(url.protocol) && url.hostname !== '' && url.port !== '0';
+}
+
+const addressFor = (protocol: keyof typeof SCHEMES) =>
   z.string().refine(
-    (value) => {
-      const url = URL.parse(value);
-      return url !== null && protocols.includes(url.protocol) && url.hostname !== '' && url.port !== '0';
-    },
-    `Use an address that starts with ${protocols.map((p) => `${p}//`).join(' or ')}`,
+    // One that begins with a variable, such as $SERVER/orders, cannot be checked yet.
+    (value) => /^\$[A-Z]/.test(value) || isAddressFor(protocol, value),
+    `Use an address that starts with ${SCHEMES[protocol].map((one) => `${one}//`).join(' or ')}`,
   );
 
 export const websocketConfigSchema = z.object({
   protocol: z.literal('websocket'),
-  url: urlWith('ws:', 'wss:'),
+  url: addressFor('websocket'),
   subprotocols: z.array(headerName).max(20).default([]),
   ...common,
 });
 
 export const socketioConfigSchema = z.object({
   protocol: z.literal('socketio'),
-  url: urlWith('http:', 'https:', 'ws:', 'wss:'),
+  url: addressFor('socketio'),
   namespace: z.string().startsWith('/').default('/'),
   path: z.string().startsWith('/').default('/socket.io/'),
   auth: z.record(z.string(), z.json()).default({}),
@@ -92,7 +105,7 @@ export const socketioConfigSchema = z.object({
 
 export const sseConfigSchema = z.object({
   protocol: z.literal('sse'),
-  url: urlWith('http:', 'https:'),
+  url: addressFor('sse'),
   /** Asks the server to continue after this event. A reconnect fills it in by itself. */
   lastEventId: z.string().max(1_000).default(''),
   /** Only these event names. Empty means all. */
@@ -102,7 +115,7 @@ export const sseConfigSchema = z.object({
 
 export const mqttConfigSchema = z.object({
   protocol: z.literal('mqtt'),
-  url: urlWith('mqtt:', 'mqtts:', 'ws:', 'wss:'),
+  url: addressFor('mqtt'),
   /** "auto" starts with 5 and falls back to 3.1.1 when the broker does not know it. */
   version: z.enum(['auto', '5', '3.1.1']).default('auto'),
   /** Empty makes a random one. */
@@ -120,7 +133,7 @@ export const mqttConfigSchema = z.object({
 
 export const amqpConfigSchema = z.object({
   protocol: z.literal('amqp'),
-  url: urlWith('amqp:', 'amqps:'),
+  url: addressFor('amqp'),
   username: z.string().default(''),
   password: z.string().default(''),
   consume: z
@@ -208,11 +221,24 @@ export interface Failure {
   httpStatus?: number;
 }
 
+/** A message of your app that waits for you to decide. */
+export interface HeldMessage {
+  id: string;
+  at: number;
+  direction: 'in' | 'out';
+  kind: 'text' | 'binary';
+  data: string;
+}
+
 export interface ConnectionSnapshot {
   id: string;
   config: ConnectionConfig;
   /** Where its variables come from. */
   environment: string | null;
+  /** The file this session is being recorded to. */
+  recording: string | null;
+  /** Set when it is a connection of your own app that passes through here. */
+  proxy: { key: string; held: HeldMessage[] } | null;
   state: ConnectionState;
   steps: Step[];
   failure: Failure | null;

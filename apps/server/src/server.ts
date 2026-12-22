@@ -1,13 +1,24 @@
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { Duplex } from 'node:stream';
 import { getRequestListener } from '@hono/node-server';
-import { DEFAULT_LIMITS, type EngineLimits, type NetworkPolicy, Registry } from '@socket-tester/engine';
+import {
+  DEFAULT_LIMITS,
+  type EngineLimits,
+  InterceptedSession,
+  type NetworkPolicy,
+  Registry,
+  SHARED,
+} from '@socket-tester/engine';
 import { refuse, TEST_PREFIX, TestServers } from '@socket-tester/mock';
 import { Access } from './access.ts';
 import { createApp } from './app.ts';
 import type { Env } from './env.ts';
 import { Doorman } from './identity.ts';
+import { Jobs } from './jobs.ts';
 import { LIVE_PATH, Live } from './live.ts';
+import { Recordings } from './recordings.ts';
+import { Scenarios } from './scenarios.ts';
 import { readWeb } from './web.ts';
 import { Workspaces } from './workspace.ts';
 
@@ -19,6 +30,10 @@ const PUBLIC_LIMITS: EngineLimits = {
 };
 
 const SWEEP_MS = 1_000;
+/** The address for your own app: /via/<key> */
+const VIA = /^\/via\/([\w-]{16})(\/|$)/;
+/** Old connections of an app are deleted, because an app that reconnects would leave one each time. */
+const MAX_SESSIONS_PER_PROXY = 20;
 
 export interface RunningServer {
   url: string;
@@ -45,17 +60,38 @@ export async function startServer(env: Env): Promise<RunningServer> {
     ...(env.LOCALHOST_ALIAS && { localhostAlias: env.LOCALHOST_ALIAS }),
   };
   const workspaces = new Workspaces(isPublic ? null : env.DATA_DIR, policy);
+  const limits = isPublic ? PUBLIC_LIMITS : DEFAULT_LIMITS;
   const registry = new Registry({
     policy,
-    limits: isPublic ? PUBLIC_LIMITS : DEFAULT_LIMITS,
+    limits,
     maxPerOwner: env.MAX_CONNECTIONS_PER_BROWSER,
     maxTotal: env.MAX_CONNECTIONS,
     idleMs: (env.IDLE_MINUTES ?? (isPublic ? 30 : 24 * 60)) * 60_000,
   });
   const live = new Live(registry, doorman, workspaces);
+  const recordings = new Recordings(isPublic ? null : env.DATA_DIR);
+  const jobs = new Jobs();
+  live.follow(jobs);
+  const shared = isPublic ? null : new Scenarios(env.DATA_DIR);
+  const visitors = new Map<string, Scenarios>();
+  const scenariosOf = (owner: string) => {
+    if (shared) return shared;
+    const mine = visitors.get(owner) ?? new Scenarios(null);
+    visitors.delete(owner);
+    visitors.set(owner, mine);
+    const [oldest] = visitors.keys();
+    if (visitors.size > Workspaces.MAX_VISITORS && oldest !== undefined) visitors.delete(oldest);
+    return mine;
+  };
+  // A session that is deleted stops being recorded, and its file is finished properly.
+  registry.on('removing', (session) => {
+    void recordings.stop(session).then((file) => file && live.libraryChanged(null));
+  });
   access.on('revoked', (owner) => {
     registry.removeOwner(owner);
     workspaces.removeOwner(owner);
+    jobs.removeOwner(owner);
+    visitors.delete(owner);
     live.signOut(owner);
   });
 
@@ -68,6 +104,10 @@ export async function startServer(env: Env): Promise<RunningServer> {
     registry,
     testServers,
     workspaces,
+    recordings,
+    scenariosOf,
+    jobs,
+    live,
     web: readWeb(env.WEB_DIR),
     origin,
   });
@@ -78,9 +118,29 @@ export async function startServer(env: Env): Promise<RunningServer> {
   server.on('upgrade', (request, socket, head) => {
     if (testServers.handleUpgrade(request, socket, head)) return;
     const path = URL.parse(request.url ?? '/', 'http://internal')?.pathname;
+    const key = VIA.exec(path ?? '')?.[1];
     if (path === LIVE_PATH) live.handleUpgrade(request, socket, head);
+    else if (key) intercept(key, request, socket, head);
     else refuse(socket, 404, 'Not Found');
   });
+  /** No password and no check of the website it comes from: it is for your app, and its address is the secret. */
+  const intercept = (key: string, request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const found = workspaces.findProxy(key);
+    if (!found) return refuse(socket, 404, 'Not Found');
+    if (registry.size >= env.MAX_CONNECTIONS) return refuse(socket, 503, 'Service Unavailable');
+    const { workspace } = found;
+    const owner = isPublic ? found.owner : SHARED;
+    const last = workspace.proxy(key);
+    const session = new InterceptedSession(request, socket, head, {
+      // Kept after it is deleted, for the moment between that and the cut.
+      proxy: () => workspace.proxy(key) ?? (last as NonNullable<typeof last>),
+      policy,
+      limits,
+    });
+    registry.adopt(owner, session);
+    const old = registry.list(owner).filter((one) => one.snapshot().proxy?.key === key);
+    for (const one of old.slice(0, -MAX_SESSIONS_PER_PROXY)) registry.remove(owner, one.id);
+  };
 
   await listen(server, env.HOST, env.PORT);
   ({ port } = server.address() as AddressInfo);
@@ -90,6 +150,8 @@ export async function startServer(env: Env): Promise<RunningServer> {
     close: async () => {
       clearInterval(sweeper);
       live.close();
+      jobs.dispose();
+      await recordings.dispose();
       registry.dispose();
       workspaces.dispose();
       testServers.close();

@@ -1,10 +1,14 @@
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { json } from '@codemirror/lang-json';
+import { yaml } from '@codemirror/lang-yaml';
 import { bracketMatching, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
-import { Compartment, EditorState } from '@codemirror/state';
+import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { EditorView, keymap, placeholder } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { useEffect, useRef } from 'react';
+
+type Kind = 'json' | 'yaml' | 'text';
+const LANGUAGES: Record<Kind, () => Extension> = { json, yaml, text: () => [] };
 
 const look = EditorView.theme({
   '&': {
@@ -18,7 +22,6 @@ const look = EditorView.theme({
   '.cm-scroller': {
     fontFamily: 'var(--font-mono)',
     lineHeight: '1.5',
-    maxHeight: '220px',
     minHeight: '60px',
   },
   '.cm-content': { caretColor: 'var(--ink)', padding: '9px 0' },
@@ -32,6 +35,7 @@ const look = EditorView.theme({
 const colors = syntaxHighlighting(
   HighlightStyle.define([
     { tag: tags.propertyName, color: 'var(--ink)', fontWeight: '600' },
+    { tag: tags.comment, color: 'var(--mute)' },
     { tag: tags.string, color: 'var(--received)' },
     { tag: [tags.number, tags.bool, tags.null], color: 'var(--sent)' },
   ]),
@@ -41,14 +45,17 @@ export default function CodeEditor({
   label,
   value,
   hint = '',
-  isJson = true,
+  language: kind = 'json',
+  isTall = false,
   onChange,
   onSubmit,
 }: {
   label: string;
   value: string;
   hint?: string;
-  isJson?: boolean;
+  language?: Kind;
+  /** For a whole file and not only a message. */
+  isTall?: boolean;
   onChange: (value: string) => void;
   onSubmit?: () => void;
 }) {
@@ -57,10 +64,10 @@ export default function CodeEditor({
   const language = useRef(new Compartment());
   const latest = useRef({ onChange, onSubmit });
   latest.current = { onChange, onSubmit };
-  const first = useRef({ label, value, hint, isJson });
+  const first = useRef({ label, value, hint, kind, isTall });
 
   useEffect(() => {
-    const { label, value, hint, isJson } = first.current;
+    const { label, value, hint, kind, isTall } = first.current;
     const editor = new EditorView({
       parent: place.current as HTMLDivElement,
       state: EditorState.create({
@@ -80,9 +87,12 @@ export default function CodeEditor({
           ]),
           history(),
           bracketMatching(),
-          language.current.of(isJson ? json() : []),
+          language.current.of(LANGUAGES[kind]()),
           colors,
           look,
+          EditorView.theme({
+            '.cm-scroller': { maxHeight: isTall ? '60vh' : '220px', minHeight: isTall ? '260px' : '60px' },
+          }),
           placeholder(hint),
           EditorView.lineWrapping,
           EditorView.contentAttributes.of({ 'aria-label': label }),
@@ -103,8 +113,8 @@ export default function CodeEditor({
   }, [value]);
 
   useEffect(() => {
-    view.current?.dispatch({ effects: language.current.reconfigure(isJson ? json() : []) });
-  }, [isJson]);
+    view.current?.dispatch({ effects: language.current.reconfigure(LANGUAGES[kind]()) });
+  }, [kind]);
 
-  return <div ref={place} className="min-w-0 flex-1" />;
+  return <div ref={place} className={`min-w-0 ${isTall ? '' : 'flex-1'}`} />;
 }

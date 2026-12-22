@@ -99,7 +99,26 @@ export interface SignInReply {
   fields: ReplyField[];
 }
 
+/** An address for your own app. What it sends goes to the real server, and you see it here. */
+export const proxySchema = z.object({
+  name,
+  target: z.string().refine((value) => {
+    const url = URL.parse(value);
+    return url !== null && /^wss?:$/.test(url.protocol) && url.hostname !== '';
+  }, 'Use an address that starts with ws:// or wss://'),
+  verifyTls: z.boolean().default(true),
+  /** Which messages wait for you: the ones your app sends with `holdText` inside, or all in both directions. */
+  hold: z.enum(['nothing', 'text', 'everything']).default('nothing'),
+  holdText: z.string().max(1_000).default(''),
+  /** Makes the server look slow. */
+  delayMs: z.number().int().min(0).max(60_000).default(0),
+});
+export type ProxyInput = z.output<typeof proxySchema>;
+/** `key` is the last part of its address, and it is a secret: the address works without the password. */
+export type AppProxy = ProxyInput & { key: string };
+
 export interface Workspace {
+  proxies: AppProxy[];
   environments: Environment[];
   saved: SavedConnection[];
   signIns: SignIn[];

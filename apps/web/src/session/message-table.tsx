@@ -16,12 +16,17 @@ export function MessageTable({
   list,
   shown,
   isFiltered,
+  isStill,
+  sides,
   selected,
   onSelect,
 }: {
   list: MessageList;
   shown: MessageRecord[];
   isFiltered: boolean;
+  /** It is read from the beginning, and not followed from the end. */
+  isStill: boolean;
+  sides: { out: string; in: string };
   selected: number | null;
   onSelect: (seq: number | null) => void;
 }) {
@@ -29,7 +34,7 @@ export function MessageTable({
   const { compact, times, language } = useSettings();
   const height = compact ? 26 : 34;
   const scroller = useRef<HTMLDivElement>(null);
-  const [following, setFollowing] = useState(true);
+  const [following, setFollowing] = useState(!isStill);
   const count = shown.length;
   const rows = useVirtualizer({
     count,
@@ -116,6 +121,7 @@ export function MessageTable({
                 top={start}
                 height={height}
                 isSelected={message.seq === selected}
+                sides={sides}
                 t={t}
                 onSelect={onSelect}
               />
@@ -129,7 +135,7 @@ export function MessageTable({
         )}
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
-        {!following && count > 0 && (
+        {!following && !isStill && count > 0 && (
           <Button className="pointer-events-auto shadow-lg" onClick={() => setFollowing(true)}>
             {t('Go to the latest')}
           </Button>
@@ -157,6 +163,7 @@ function Row({
   top,
   height,
   isSelected,
+  sides,
   t,
   onSelect,
 }: {
@@ -166,6 +173,7 @@ function Row({
   top: number;
   height: number;
   isSelected: boolean;
+  sides: { out: string; in: string };
   t: Translate;
   onSelect: (seq: number | null) => void;
 }) {
@@ -193,10 +201,13 @@ function Row({
         role="gridcell"
         className={`font-sans font-semibold ${message.direction === 'out' ? 'text-sent' : message.direction === 'in' ? 'text-received' : 'text-mute'}`}
       >
-        {message.direction === 'out' ? t('Sent') : message.direction === 'in' ? t('Received') : t('Session')}
+        {message.direction === 'system' ? t('Session') : sides[message.direction]}
       </span>
       <span role="gridcell" className={`truncate ${isSystem ? 'font-sans text-mute' : ''}`}>
         {type && <strong className="font-semibold">{type} </strong>}
+        {typeof message.meta?.fate === 'string' && (
+          <span className="font-sans text-sent">{fateName(message.meta.fate, t)} </span>
+        )}
         {message.ack && <span className="font-sans text-mute">{t('acknowledged')} </span>}
         <span className={type ? 'text-mute' : ''}>{rest}</span>
       </span>
@@ -210,6 +221,17 @@ function Row({
   );
 }
 
+/** What happened to a message of your app on its way through here. */
+export function fateName(fate: string, t: Translate): string {
+  const names: Record<string, string> = {
+    edited: t('edited by you'),
+    dropped: t('dropped'),
+    released: t('sent by you'),
+    delayed: t('delayed'),
+  };
+  return names[fate] ?? fate;
+}
+
 /** The server sends facts, and the words are chosen here. */
 export function describeNote(message: MessageRecord, t: Translate): string {
   const facts = JSON.parse(message.data) as Record<string, string | number | undefined>;
@@ -219,8 +241,15 @@ export function describeNote(message: MessageRecord, t: Translate): string {
   switch (message.event) {
     case 'opened':
       return t('Connected');
-    case 'closed':
-      return `${t('Disconnected.')} ${code}${reason}`;
+    case 'closed': {
+      const who =
+        facts.by === 'app'
+          ? t('Your app closed it.')
+          : facts.by === 'server'
+            ? t('The server closed it.')
+            : '';
+      return `${t('Disconnected.')} ${who} ${code}${reason}`;
+    }
     case 'lost':
       return `${t('The connection was lost.')} ${code}${reason}`;
     case 'retrying':

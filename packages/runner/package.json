@@ -1,0 +1,20 @@
+{
+  "name": "@socket-tester/runner",
+  "version": "2.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@socket-tester/engine": "workspace:*",
+    "@socket-tester/schema": "workspace:*",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@socket-tester/mock": "workspace:*",
+    "ws": "^8.23.4"
+  }
+}

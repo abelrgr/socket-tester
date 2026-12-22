@@ -10,11 +10,27 @@ async function visit(page: Page, app: App, look: (name: string) => Promise<void>
   await look('session');
   await page.getByText('Topics', { exact: true }).click();
   await look('topics');
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  await page.getByRole('button', { name: 'Stop recording' }).click();
+  await page.getByRole('navigation', { name: 'Recordings' }).getByRole('link').click();
+  await expect(rows(page).nth(5)).toBeVisible();
+  await look('recording');
+  await page.getByRole('button', { name: 'Make a scenario' }).click();
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /^(Passed|Failed)/ })).toBeVisible({ timeout: 15_000 });
+  await look('scenario');
+  await page.goto(`${app.url}/my-app`);
+  await page.getByLabel('Real server').fill('ws://localhost:1/');
+  await page.getByRole('button', { name: 'Make the address' }).click();
+  await expect(page.getByText('Waiting for your app')).toBeVisible();
+  await look('my app');
   for (const path of [
     '/new',
     '/test-servers',
     '/token',
     '/docs/api',
+    '/scenarios',
+    '/recordings/greenhouse-sensors.session.jsonl/compare',
     ...['general', 'connections', 'variables', 'data', 'access', 'shortcuts', 'about'].map(
       (one) => `/new?settings=${one}`,
     ),
@@ -28,7 +44,7 @@ async function visit(page: Page, app: App, look: (name: string) => Promise<void>
 for (const theme of ['signal', 'grove', 'dusk']) {
   for (const mode of ['light', 'dark']) {
     test(`no accessibility problems in ${theme} ${mode}`, async ({ inside: page, app }) => {
-      test.setTimeout(60_000);
+      test.setTimeout(90_000);
       await page.evaluate(
         ([theme, mode]) => {
           const kept = JSON.parse(localStorage.getItem('socket-tester') ?? '{"version":1}');
@@ -54,6 +70,7 @@ for (const theme of ['signal', 'grove', 'dusk']) {
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
   test('nothing goes past the edge', async ({ inside: page, app }) => {
+    test.setTimeout(60_000);
     const wide: string[] = [];
     await visit(page, app, async (name) => {
       const width = await page.evaluate(() => document.documentElement.scrollWidth);

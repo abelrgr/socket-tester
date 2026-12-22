@@ -5,8 +5,12 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { loadSession, useLive } from './lib/live.ts';
 import { useText } from './lib/text.ts';
+import { Compare } from './screens/compare.tsx';
 import { Docs } from './screens/docs.tsx';
+import { MyApp } from './screens/my-app.tsx';
 import { NewConnection } from './screens/new-connection.tsx';
+import { Recording } from './screens/recording.tsx';
+import { ScenarioScreen, Scenarios } from './screens/scenarios.tsx';
 import { isSection, type Section } from './screens/settings.tsx';
 import { TestServers } from './screens/test-servers.tsx';
 import { TokenSetup } from './screens/token-setup.tsx';
@@ -75,6 +79,11 @@ const router = createRouter({
     newRoute,
     at('/test-servers', TestServers),
     at('/token', TokenSetup),
+    at('/my-app', MyApp),
+    at('/recordings/$id', Recording),
+    at('/recordings/$id/compare', Compare),
+    at('/scenarios', Scenarios),
+    at('/scenarios/$id', ScenarioScreen),
     at('/docs/$page', Docs),
   ]),
   scrollRestoration: true,

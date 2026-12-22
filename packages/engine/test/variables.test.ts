@@ -17,6 +17,8 @@ it('replaces only the names that exist', () => {
 it('escapes values in the query and complains about missing ones', () => {
   const config = connectionConfigSchema.parse({ protocol: 'websocket', url: 'wss://$HOST/x?t=$TOKEN' });
   expect(fillConfig(config, values).url).toBe('wss://example.dev/x?t=a%26b%3Dc');
+  const whole = connectionConfigSchema.parse({ protocol: 'websocket', url: '$HOST/x' });
+  expect(fillConfig(whole, values).url).toBe('example.dev/x');
   const missing = { ...config, headers: { a: '$NOPE' } } as ConnectionConfig;
   expect(() => fillConfig(missing, values)).toThrow('$NOPE has no value');
   const mqtt = connectionConfigSchema.parse({
@@ -25,6 +27,13 @@ it('escapes values in the query and complains about missing ones', () => {
     subscriptions: [{ topic: '$SYS/#' }],
   });
   expect(fillConfig(mqtt, values)).toMatchObject({ subscriptions: [{ topic: '$SYS/#' }] });
+});
+
+it('checks again an address that was only a variable', async () => {
+  const variables = { get: () => ({ value: 'https://example.dev', secret: false }) };
+  const connection = connect({ protocol: 'websocket', url: '$HOST' }, undefined, undefined, { variables });
+  await reaches(connection, 'failed');
+  expect(connection.snapshot().failure?.code).toBe('BAD_ADDRESS');
 });
 
 it('sends secrets but never keeps them, and asks for new ones once', async () => {

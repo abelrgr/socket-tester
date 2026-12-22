@@ -1,0 +1,19 @@
+{
+  "name": "@socket-tester/cli",
+  "version": "2.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/run-command.ts"
+  },
+  "dependencies": {
+    "@socket-tester/engine": "workspace:*",
+    "@socket-tester/runner": "workspace:*",
+    "@socket-tester/schema": "workspace:*",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@socket-tester/mock": "workspace:*"
+  }
+}

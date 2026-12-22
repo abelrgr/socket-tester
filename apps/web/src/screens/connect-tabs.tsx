@@ -7,9 +7,12 @@ const look =
 export function ConnectTabs() {
   const t = useText();
   return (
-    <nav aria-label={t('What to connect to')} className="flex gap-1">
+    <nav aria-label={t('What to connect to')} className="flex flex-wrap gap-1">
       <Link to="/new" className={look}>
         {t('My server')}
+      </Link>
+      <Link to="/my-app" className={look}>
+        {t('My app')}
       </Link>
       <Link to="/test-servers" className={look}>
         {t('Test servers')}

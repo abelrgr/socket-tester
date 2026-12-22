@@ -49,3 +49,6 @@ export function formatAgo(at: number, now: number, language: Language): string {
   }
   return format.format(seconds, 'second');
 }
+
+export const formatDay = (at: number, language: Language) =>
+  new Date(at).toLocaleDateString(language, { day: 'numeric', month: 'short' });

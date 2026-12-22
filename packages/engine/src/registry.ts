@@ -4,6 +4,10 @@ import type { ConnectionConfig } from '@socket-tester/schema';
 import { Connection, type ConnectionOptions, DEFAULT_LIMITS, type EngineLimits } from './connection.ts';
 import { EngineError } from './failure.ts';
 import type { NetworkPolicy } from './policy.ts';
+import type { Session } from './session.ts';
+
+/** Owner of the sessions that everyone who can enter this server shares. */
+export const SHARED = '';
 
 export interface RegistryOptions {
   policy: NetworkPolicy;
@@ -16,13 +20,15 @@ export interface RegistryOptions {
 
 interface Entry {
   owner: string;
-  connection: Connection;
+  session: Session;
   watchers: number;
   seenAt: number;
 }
 
 interface Events {
-  added: [owner: string, connection: Connection];
+  added: [owner: string, session: Session];
+  /** The last moment to read its messages. */
+  removing: [session: Session];
   removed: [owner: string, id: string];
 }
 
@@ -48,7 +54,8 @@ export class Registry extends EventEmitter<Events> {
     extra: Pick<ConnectionOptions, 'variables' | 'environment' | 'renew'> = {},
   ): Connection {
     const { maxPerOwner, maxTotal, policy, limits } = this.#options;
-    if (this.list(owner).length >= maxPerOwner) {
+    const mine = [...this.#entries.values()].filter((entry) => entry.owner === owner);
+    if (mine.length >= maxPerOwner) {
       throw new EngineError('TOO_MANY', `You already have ${maxPerOwner} connections. Close one first.`);
     }
     if (this.size >= maxTotal) {
@@ -59,29 +66,39 @@ export class Registry extends EventEmitter<Events> {
       limits: limits ?? DEFAULT_LIMITS,
       ...extra,
     });
-    this.#entries.set(connection.id, { owner, connection, watchers: 0, seenAt: Date.now() });
-    this.emit('added', owner, connection);
+    this.#add(owner, connection);
     connection.open();
     return connection;
   }
 
-  list(owner: string): Connection[] {
-    return [...this.#entries.values()]
-      .filter((entry) => entry.owner === owner)
-      .map((entry) => entry.connection);
+  /** A session that somebody else started, such as one of your own app. */
+  adopt(owner: string, session: Session): void {
+    this.#add(owner, session);
   }
 
-  get(owner: string, id: string): Connection | undefined {
+  #add(owner: string, session: Session): void {
+    this.#entries.set(session.id, { owner, session, watchers: 0, seenAt: Date.now() });
+    this.emit('added', owner, session);
+  }
+
+  /** Theirs and the shared ones. */
+  list(owner: string): Session[] {
+    return [...this.#entries.values()]
+      .filter((entry) => canReach(owner, entry))
+      .map((entry) => entry.session);
+  }
+
+  get(owner: string, id: string): Session | undefined {
     const entry = this.#entries.get(id);
-    if (entry?.owner !== owner) return undefined;
+    if (!entry || !canReach(owner, entry)) return undefined;
     entry.seenAt = Date.now();
-    return entry.connection;
+    return entry.session;
   }
 
   /** Keeps the session alive until the returned function is called. */
   watch(owner: string, id: string): (() => void) | undefined {
     const entry = this.#entries.get(id);
-    if (entry?.owner !== owner) return undefined;
+    if (!entry || !canReach(owner, entry)) return undefined;
     entry.watchers++;
     let watching = true;
     return () => {
@@ -94,15 +111,16 @@ export class Registry extends EventEmitter<Events> {
 
   remove(owner: string, id: string): boolean {
     const entry = this.#entries.get(id);
-    if (entry?.owner !== owner) return false;
+    if (!entry || !canReach(owner, entry)) return false;
     this.#entries.delete(id);
-    entry.connection.dispose();
-    this.emit('removed', owner, id);
+    this.emit('removing', entry.session);
+    entry.session.dispose();
+    this.emit('removed', entry.owner, id);
     return true;
   }
 
   removeOwner(owner: string): void {
-    for (const connection of this.list(owner)) this.remove(owner, connection.id);
+    for (const [id, entry] of this.#entries) if (entry.owner === owner) this.remove(owner, id);
   }
 
   dispose(): void {
@@ -118,3 +136,5 @@ export class Registry extends EventEmitter<Events> {
     }
   }
 }
+
+const canReach = (owner: string, entry: Entry) => entry.owner === owner || entry.owner === SHARED;
