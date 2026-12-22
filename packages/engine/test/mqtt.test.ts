@@ -123,7 +123,8 @@ it('works over WebSocket and subscribes again after a cut', async () => {
     subscriptions: [{ topic: 'a' }],
     reconnect: { baseDelayMs: 20, maxDelayMs: 40 },
   });
-  await reaches(connection, 'open');
+  // The cut has to come after the first subscription, or there would only be one to see.
+  await until(() => noteOf(connection, 'subscribed'));
   for (const client of sockets.clients) client.terminate();
   await until(() => connection.snapshot().stats.reconnects === 1);
   await until(() => connection.log.after(0, 100).filter((one) => one.event === 'subscribed').length === 2);
