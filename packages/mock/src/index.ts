@@ -80,11 +80,6 @@ export class TestServers {
     serveChat(this.#chat);
   }
 
-  /** The broker of the AMQP test is ours, even on a server that blocks private networks. */
-  trusts(url: URL): boolean {
-    return this.#options.amqpUrl !== '' && url.host === new URL(this.#options.amqpUrl).host;
-  }
-
   async list(origin: string): Promise<TestServerInfo[]> {
     const { amqpUrl } = this.#options;
     const ws = origin.replace(/^http/, 'ws');

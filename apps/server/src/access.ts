@@ -35,6 +35,8 @@ const fileSchema = z.object({
   password: z.object({ salt: z.string(), hash: z.string() }).nullable(),
   /** Part of the address of the test servers. */
   testKey: z.string(),
+  /** The addresses of the mock servers are made with it. */
+  mockSecret: z.string().default(() => randomBytes(32).toString('base64url')),
   browsers: z.array(browserSchema),
   keys: z.array(keySchema),
 });
@@ -82,6 +84,7 @@ export class Access extends EventEmitter<Events> {
       version: 1,
       password: null,
       testKey: randomBytes(9).toString('base64url'),
+      mockSecret: randomBytes(32).toString('base64url'),
       browsers: [],
       keys: [],
     };
@@ -103,6 +106,10 @@ export class Access extends EventEmitter<Events> {
 
   get testKey(): string {
     return this.#file.testKey;
+  }
+
+  get mockSecret(): string {
+    return this.#file.mockSecret;
   }
 
   async verify(password: string): Promise<boolean> {

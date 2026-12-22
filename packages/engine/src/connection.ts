@@ -21,6 +21,7 @@ import { openMqtt } from './mqtt.ts';
 import type { NetworkPolicy } from './policy.ts';
 import { RoundTrips } from './round-trips.ts';
 import type { Session, SessionEvents } from './session.ts';
+import type { NetworkConditions } from './slow-socket.ts';
 import { openSocketIo } from './socketio.ts';
 import { openSse, type SseMemory } from './sse.ts';
 import { fillConfig, filler, fillMessage, type VariableSource, visibleFiller } from './variables.ts';
@@ -53,6 +54,8 @@ export interface ConnectionOptions {
   limits?: EngineLimits;
   /** Read again on every attempt, so a renewed token is used. */
   variables?: VariableSource;
+  /** Makes the network worse on purpose. */
+  network?: NetworkConditions | undefined;
   /** Name of the source, only to show it. */
   environment?: string | null;
   /** Asked when the server refuses our credentials. True means there are new ones and it is worth another try. */
@@ -73,6 +76,7 @@ export class Connection extends EventEmitter<SessionEvents> implements Session {
   readonly #limits: EngineLimits;
   readonly #variables: VariableSource;
   readonly #renew: (() => Promise<boolean>) | undefined;
+  readonly #network: NetworkConditions | undefined;
   readonly #sse: SseMemory = { lastEventId: '' };
   readonly #roundTrips: RoundTrips;
   readonly #stats = { sent: 0, received: 0, sentBytes: 0, receivedBytes: 0, reconnects: 0 };
@@ -105,6 +109,7 @@ export class Connection extends EventEmitter<SessionEvents> implements Session {
     this.#limits = limits;
     this.#variables = variables;
     this.#renew = renew;
+    this.#network = options.network;
     this.log = new MessageLog(limits.maxMessages, limits.maxLogBytes);
     this.#roundTrips = new RoundTrips(config.matchBy);
   }
@@ -238,7 +243,8 @@ export class Connection extends EventEmitter<SessionEvents> implements Session {
       const parsed = URL.parse(config.url);
       if (!parsed || !isAddressFor(config.protocol, config.url))
         throw new EngineError('BAD_ADDRESS', 'The address is not valid once its variables are in place.');
-      url = parsed;
+      url = this.#policy.shortcut?.(parsed) ?? parsed;
+      if (url !== parsed) config = { ...config, url: url.href };
     } catch (error) {
       this.#ended({ reason: '', error: error as EngineError });
       return;
@@ -251,6 +257,7 @@ export class Connection extends EventEmitter<SessionEvents> implements Session {
       ...(!/^(mqtt|amqp)/.test(url.protocol) && { alpn: ['http/1.1'] }),
       verifyTls: config.verifyTls,
       policy: this.#policy,
+      network: this.#network,
       trusted: this.#policy.isTrusted?.(target) ?? false,
       onStep: (step) => {
         // Socket.IO opens more than one connection. The first one is the diagnosis.

@@ -13,7 +13,7 @@ it('has every text of the interface in Spanish', () => {
   const code = read('apps/web/src/**/*.{ts,tsx}');
   const used = [
     ...find(code, /\bt\(\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")/g),
-    ...find(code, /new Error\(\s*'((?:[^'\\]|\\.)*\.)'/g),
+    ...find(code, /new Error\(\s*'((?:[^'\\]|\\.)*[.?])'/g),
     ...find(code, /handshake: '([^']+)'/g),
   ];
   expect(used.length).toBeGreaterThan(300);
@@ -21,7 +21,7 @@ it('has every text of the interface in Spanish', () => {
 });
 
 it('has the explanations of the server in Spanish', () => {
-  const code = read('{packages/engine,apps/server,packages/mock}/src/*.ts');
+  const code = read('{packages/engine,packages/runner,apps/server,packages/mock}/src/*.ts');
   const used = [
     ...find(code, /new EngineError\(\s*'[^']+',\s*'((?:[^'\\]|\\.)*)'/g),
     ...find(code, /fail\(\s*c,\s*\d+,\s*'[A-Z_]+',\s*'([^']+)'/g),

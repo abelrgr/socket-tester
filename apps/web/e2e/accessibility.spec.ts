@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { type App, expect, rows, startTestServer, test } from './app.ts';
+import { type App, answerWith, expect, rows, startTestServer, test } from './app.ts';
 
 /** Every screen, with a message chosen in the session. */
 async function visit(page: Page, app: App, look: (name: string) => Promise<void>) {
@@ -10,6 +10,20 @@ async function visit(page: Page, app: App, look: (name: string) => Promise<void>
   await look('session');
   await page.getByText('Topics', { exact: true }).click();
   await look('topics');
+  await page.getByRole('button', { name: 'Ask AI' }).click();
+  await look('AI without a key');
+  await page.getByLabel('Your Anthropic API key').fill(`sk-ant-${'test'.repeat(5)}`);
+  await page.getByRole('button', { name: 'Use key' }).click();
+  const content = `rules:\n  - reply: ${'long '.repeat(80)}`;
+  await answerWith(page, { title: 'Fine', answer: 'Yes.', basedOn: [2], kind: 'mock', name: 'x', content });
+  await page.getByRole('button', { name: 'Explain the error' }).click();
+  await page.getByRole('button', { name: 'See what' }).click();
+  await expect(page.getByRole('button', { name: 'Create mock' })).toBeVisible();
+  await look('AI');
+  await page
+    .getByRole('complementary', { name: 'AI assistant' })
+    .getByRole('button', { name: 'Close' })
+    .click();
   await page.getByRole('button', { name: 'Record', exact: true }).click();
   await page.getByRole('button', { name: 'Stop recording' }).click();
   await page.getByRole('navigation', { name: 'Recordings' }).getByRole('link').click();
@@ -19,6 +33,20 @@ async function visit(page: Page, app: App, look: (name: string) => Promise<void>
   await page.getByRole('button', { name: 'Run', exact: true }).click();
   await expect(page.getByRole('heading', { name: /^(Passed|Failed)/ })).toBeVisible({ timeout: 15_000 });
   await look('scenario');
+  await page.getByRole('link', { name: 'Load test' }).click();
+  await page.getByLabel('Come in, s').fill('0');
+  await page.getByLabel('Stay, s').fill('2');
+  await page.getByLabel('Leave, s').fill('0');
+  await page.getByRole('button', { name: 'Run test' }).click();
+  await expect(page.getByRole('heading', { name: /^(Passed|Failed)$/ })).toBeVisible({ timeout: 15_000 });
+  await look('load test');
+  await page.goto(`${app.url}/mocks`);
+  await look('mocks');
+  await page.getByLabel('Name of a new mock server').fill('Orders');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('textbox', { name: 'Mock server file' })).toBeVisible();
+  await page.getByRole('button', { name: 'Restart' }).click();
+  await look('mock');
   await page.goto(`${app.url}/my-app`);
   await page.getByLabel('Real server').fill('ws://localhost:1/');
   await page.getByRole('button', { name: 'Make the address' }).click();
@@ -31,7 +59,7 @@ async function visit(page: Page, app: App, look: (name: string) => Promise<void>
     '/docs/api',
     '/scenarios',
     '/recordings/greenhouse-sensors.session.jsonl/compare',
-    ...['general', 'connections', 'variables', 'data', 'access', 'shortcuts', 'about'].map(
+    ...['general', 'connections', 'variables', 'data', 'ai', 'access', 'shortcuts', 'about'].map(
       (one) => `/new?settings=${one}`,
     ),
   ]) {

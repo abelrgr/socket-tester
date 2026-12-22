@@ -8,7 +8,17 @@ const files = import.meta.glob<string>('../../../../docs/*.md', {
 /** Order and groups. A page appears here once what it explains works. */
 const GROUPS: Record<string, string[]> = {
   Start: ['first-connection', 'docker', 'local-server'],
-  Guides: ['own-app', 'token', 'recordings', 'scenarios', 'message-queues'],
+  Guides: [
+    'own-app',
+    'token',
+    'recordings',
+    'scenarios',
+    'mock-servers',
+    'load-tests',
+    'ai',
+    'agents',
+    'message-queues',
+  ],
   'Fix a problem': ['does-not-connect', 'disconnects'],
   Reference: ['command-line', 'api', 'server-settings'],
 };

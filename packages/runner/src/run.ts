@@ -47,7 +47,7 @@ export async function runScenario(
   try {
     connection = open();
     report();
-    const runner = new Runner(connection, signal);
+    const runner = new StepRunner(connection, signal);
     await runner.waitFor(
       () => connection?.state === 'open' || connection?.state === 'failed',
       connection.config.timeoutMs + 1_000,
@@ -92,16 +92,24 @@ function scoreOf(matched: number, mismatches: Mismatch[]): number {
 
 type Outcome = Pick<StepResult, 'message' | 'mismatches' | 'seq'>;
 
-class Runner {
+/** Runs steps one by one on a session that is already there. */
+export class StepRunner {
   readonly #connection: Connection;
   readonly #signal: AbortSignal | undefined;
-  readonly #saved = new Map<string, unknown>();
+  readonly #saved: Map<string, unknown>;
   /** Everything up to here was already used by an expectation. */
   #cursor = 0;
 
-  constructor(connection: Connection, signal: AbortSignal | undefined) {
+  /** `values` are the `$names` that the steps can use from the start. */
+  constructor(connection: Connection, signal?: AbortSignal, values: Record<string, unknown> = {}) {
     this.#connection = connection;
     this.#signal = signal;
+    this.#saved = new Map(Object.entries({ client: 1, turn: 1, ...values }));
+  }
+
+  /** Changes a value from outside, such as the number of the turn. */
+  set(name: string, value: unknown): void {
+    this.#saved.set(name, value);
   }
 
   run(step: ScenarioStep): Promise<Outcome> {

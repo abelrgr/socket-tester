@@ -1,19 +1,43 @@
-import { RUN_HELP, runCommand } from '@socket-tester/cli';
+import { isMainThread } from 'node:worker_threads';
+import { LOAD_HELP, loadCommand, MOCK_HELP, mockCommand, RUN_HELP, runCommand } from '@socket-tester/cli';
 import { Access, generatePassword } from './access.ts';
 import { readEnv } from './env.ts';
+import { runLoadWorker } from './load-worker.ts';
 import { startServer } from './server.ts';
 
 const HELP = `Usage:
   socket-tester                  Start the server
   socket-tester password --new   Make a new password and sign everyone out
-  socket-tester run <files>      Run scenarios. See socket-tester run --help`;
+  socket-tester run <files>      Run scenarios
+  socket-tester load <file>      Many clients repeat a scenario at once
+  socket-tester mock <file>      Start a mock server
+
+Add --help to run, load or mock to see their options.`;
+
+const COMMANDS = {
+  run: { help: RUN_HELP, command: runCommand },
+  load: { help: LOAD_HELP, command: loadCommand },
+};
 
 async function main(args: string[]): Promise<void> {
-  if (args[0] === 'run') {
-    if (args.includes('--help')) return console.log(RUN_HELP);
-    const write = (text: string) => process.stdout.write(text);
+  const [name = '', ...rest] = args;
+  const context = {
+    env: process.env,
+    cwd: process.cwd(),
+    write: (text: string) => void process.stdout.write(text),
+  };
+  if (name === 'run' || name === 'load') {
+    const { help, command } = COMMANDS[name];
+    if (rest.includes('--help')) return console.log(help);
     // Set and not called, so a long report is written whole before the program ends.
-    process.exitCode = await runCommand(args.slice(1), { env: process.env, cwd: process.cwd(), write });
+    process.exitCode = await command(rest, context);
+    return;
+  }
+  if (name === 'mock') {
+    if (rest.includes('--help')) return console.log(MOCK_HELP);
+    if (!(await mockCommand(rest, context))) process.exitCode = 2;
+    // Docker stops the first program with this, and it does nothing by default there.
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => process.exit(0));
     return;
   }
   const env = readEnv(process.env);
@@ -50,7 +74,9 @@ async function main(args: string[]): Promise<void> {
   process.once('SIGTERM', stop);
 }
 
-main(process.argv.slice(2)).catch((error: Error) => {
+// The thread of a load test starts from this same file.
+const run = isMainThread ? main(process.argv.slice(2)) : runLoadWorker();
+run.catch((error: Error) => {
   console.error(error.message);
   process.exit(1);
 });

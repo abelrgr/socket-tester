@@ -1,3 +1,4 @@
+import { createContext, Script } from 'node:vm';
 import type { Mismatch } from '@socket-tester/schema';
 import { isObject } from './message.ts';
 
@@ -43,7 +44,7 @@ function isRight(expected: unknown, actual: unknown): boolean {
   const type = TYPES[expected];
   if (type) return type(actual);
   const pattern = PATTERN.exec(expected);
-  if (pattern) return typeof actual === 'string' && new RegExp(pattern[1] ?? '', pattern[2]).test(actual);
+  if (pattern) return typeof actual === 'string' && fits(new RegExp(pattern[1] ?? '', pattern[2]), actual);
   const [, sign, limit] = COMPARISON.exec(expected) ?? [];
   if (!sign || typeof actual !== 'number') return false;
   const number = Number(limit);
@@ -51,6 +52,23 @@ function isRight(expected: unknown, actual: unknown): boolean {
     { '>': actual > number, '>=': actual >= number, '<': actual < number, '<=': actual <= number }[sign] ??
     false
   );
+}
+
+const MAX_PATTERN_MS = 50;
+const box = createContext({ pattern: /./, text: '' });
+const test = new Script('pattern.test(text)');
+
+/** Some patterns take years with the wrong text. This gives up, so nobody can stop the server with one. */
+function fits(pattern: RegExp, text: string): boolean {
+  // With one repetition at most it is always quick, and there is no need to watch it.
+  const isSimple = (pattern.source.match(/[*+{]/g)?.length ?? 0) <= 1 && !/\\\d/.test(pattern.source);
+  if (isSimple && text.length < 10_000) return pattern.test(text);
+  Object.assign(box, { pattern, text });
+  try {
+    return test.runInContext(box, { timeout: MAX_PATTERN_MS }) === true;
+  } catch {
+    return false;
+  }
 }
 
 const wrong = (path: (string | number)[], expected: unknown, actual: unknown): MatchResult => ({

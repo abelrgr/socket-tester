@@ -30,11 +30,12 @@ function Search({ onClose }: { onClose: () => void }) {
   const saved = useLive((state) => state.workspace?.saved);
   const recordings = useLive((state) => state.recordings);
   const scenarios = useLive((state) => state.scenarios);
+  const mocks = useLive((state) => state.mocks);
   const [text, setText] = useState('');
   const [active, setActive] = useState(0);
 
   const commands = useMemo((): Command[] => {
-    const settings = (section: 'general' | 'variables' | 'about', name: string): Command => ({
+    const settings = (section: 'general' | 'variables' | 'ai' | 'about', name: string): Command => ({
       name,
       group: t('Settings'),
       run: () => navigate({ to: '.', search: { settings: section } }),
@@ -60,9 +61,16 @@ function Search({ onClose }: { onClose: () => void }) {
         group: t('Scenarios'),
         run: () => navigate({ to: '/scenarios/$id', params: { id: one.id } }),
       })),
+      ...mocks.map((one) => ({
+        name: one.name,
+        group: t('Mock servers'),
+        run: () => navigate({ to: '/mocks/$id', params: { id: one.id } }),
+      })),
       { name: t('New connection'), group: t('Go to'), run: () => navigate({ to: '/new' }) },
       { name: t('My app'), group: t('Go to'), run: () => navigate({ to: '/my-app' }) },
       { name: t('Scenarios'), group: t('Go to'), run: () => navigate({ to: '/scenarios' }) },
+      { name: t('Load test'), group: t('Go to'), run: () => navigate({ to: '/load' }) },
+      { name: t('Mock servers'), group: t('Go to'), run: () => navigate({ to: '/mocks' }) },
       { name: t('Test servers'), group: t('Go to'), run: () => navigate({ to: '/test-servers' }) },
       {
         name: t('Get the token before connecting'),
@@ -76,6 +84,7 @@ function Search({ onClose }: { onClose: () => void }) {
       })),
       settings('general', t('General')),
       settings('variables', t('Variables')),
+      settings('ai', t('AI')),
       settings('about', t('About')),
       ...PAGES.map((one) => ({
         name: one.title,
@@ -83,7 +92,7 @@ function Search({ onClose }: { onClose: () => void }) {
         run: () => navigate({ to: '/docs/$page', params: { page: one.id } }),
       })),
     ];
-  }, [connections, saved, recordings, scenarios, navigate, t]);
+  }, [connections, saved, recordings, scenarios, mocks, navigate, t]);
 
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   const found = commands.filter((one) =>

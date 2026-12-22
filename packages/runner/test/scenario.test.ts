@@ -1,6 +1,14 @@
 import type { RunResult } from '@socket-tester/schema';
 import { describe, expect, it } from 'vitest';
-import { acceptValue, addStep, junitReport, parseScenario, runScenario, textReport } from '../src/index.ts';
+import {
+  acceptValue,
+  addStep,
+  junitReport,
+  parseScenario,
+  runScenario,
+  textReport,
+  withName,
+} from '../src/index.ts';
 import { match } from '../src/match.ts';
 import { open, shop, testServers } from './helpers.ts';
 
@@ -201,4 +209,17 @@ it('writes reports that a person and a CI can read', () => {
   );
   expect(junit).toContain('<failure message="Expected &quot;x&quot; &amp; more"/>');
   expect(junit).toContain('<error message="No server"/>');
+});
+
+it('writes the name in a file that has none', () => {
+  expect(withName('# Mine\nsteps: []\n', 'A: b')).toBe('name: "A: b"\n# Mine\nsteps: []\n');
+  for (const text of ['name: x\nsteps: []\n', 'steps: [', '- 1\n', ''])
+    expect(withName(text, 'A')).toBe(text);
+});
+
+it('gives up on a pattern that would never end', () => {
+  const start = performance.now();
+  const { mismatches } = match({ name: '/^(a+)+$/' }, { name: `${'a'.repeat(40)}b` });
+  expect(mismatches).toHaveLength(1);
+  expect(performance.now() - start).toBeLessThan(1_000);
 });

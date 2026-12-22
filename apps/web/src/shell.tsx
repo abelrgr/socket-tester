@@ -18,11 +18,8 @@ export function Shell() {
   const [searching, setSearching] = useState(false);
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const place = pathname.startsWith('/docs')
-    ? 'docs'
-    : pathname.startsWith('/scenarios')
-      ? 'scenarios'
-      : 'sessions';
+  const place =
+    ['docs', 'scenarios', 'load', 'mocks'].find((one) => pathname.startsWith(`/${one}`)) ?? 'sessions';
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -50,6 +47,12 @@ export function Shell() {
           </Link>
           <Link to="/scenarios" className={item} aria-current={place === 'scenarios' ? 'page' : undefined}>
             {t('Scenarios')}
+          </Link>
+          <Link to="/load" className={item} aria-current={place === 'load' ? 'page' : undefined}>
+            {t('Load')}
+          </Link>
+          <Link to="/mocks" className={item} aria-current={place === 'mocks' ? 'page' : undefined}>
+            {t('Mocks')}
           </Link>
           <Link
             to="/docs/$page"

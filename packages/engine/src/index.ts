@@ -5,4 +5,5 @@ export { InterceptedSession } from './intercept.ts';
 export { isPublicAddress, type NetworkPolicy } from './policy.ts';
 export { Registry, type RegistryOptions, SHARED } from './registry.ts';
 export type { Session } from './session.ts';
-export { strictFiller, type VariableSource } from './variables.ts';
+export type { NetworkConditions } from './slow-socket.ts';
+export { strictFiller, usedVariables, type VariableSource } from './variables.ts';

@@ -148,6 +148,9 @@ function Editor({ id }: { id: string }) {
             </Link>
             <h1 className="m-0 text-2xl font-semibold text-balance">{info?.name ?? id}</h1>
           </div>
+          <Link to="/load" search={{ scenario: id }} className={buttonClass()}>
+            {t('Load test')}
+          </Link>
           {isRunning && job ? (
             <Button onClick={() => api.stopJob(job.id)}>{t('Stop')}</Button>
           ) : (

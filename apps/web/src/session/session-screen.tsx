@@ -1,6 +1,7 @@
 import type { ConnectionSnapshot } from '@socket-tester/schema';
 import { Navigate, useParams } from '@tanstack/react-router';
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { Assistant } from '../ai/assistant.tsx';
 import { api } from '../lib/api.ts';
 import { messagesOf, put, startWatching, useLive } from '../lib/live.ts';
 import { nameOf, PROTOCOLS, shortAddress } from '../lib/protocols.ts';
@@ -33,6 +34,7 @@ function Session({ connection }: { connection: ConnectionSnapshot }) {
   const edit = useDraft((state) => state.edit);
   const [selected, setSelected] = useState<number | null>(null);
   const [adding, setAdding] = useState<number | null>(null);
+  const [isAsking, setIsAsking] = useState(false);
   useEffect(() => startWatching(id), [id]);
   useSyncExternalStore(list.subscribe, list.getVersion);
   const message = selected === null ? undefined : list.items.find((one) => one.seq === selected);
@@ -41,7 +43,7 @@ function Session({ connection }: { connection: ConnectionSnapshot }) {
     <div className="flex h-full flex-wrap items-stretch max-lg:h-auto">
       <Sidebar current={id} />
       <main className="flex h-full min-w-0 flex-[999_1_560px] flex-col max-lg:h-auto">
-        <SessionHeader connection={connection} />
+        <SessionHeader connection={connection} isAsking={isAsking} onAsk={() => setIsAsking(!isAsking)} />
         {connection.state === 'open' || list.items.length > 0 ? (
           <>
             <MessageBrowser
@@ -70,12 +72,28 @@ function Session({ connection }: { connection: ConnectionSnapshot }) {
           <Button onClick={() => setAdding(message.seq)}>{t('Add to a scenario')}</Button>
         </MessageDetail>
       )}
+      {isAsking && (
+        <Assistant
+          connection={connection}
+          selected={selected}
+          onSelect={setSelected}
+          onClose={() => setIsAsking(false)}
+        />
+      )}
       {adding !== null && <AddToScenario connection={id} seq={adding} onClose={() => setAdding(null)} />}
     </div>
   );
 }
 
-function SessionHeader({ connection }: { connection: ConnectionSnapshot }) {
+function SessionHeader({
+  connection,
+  isAsking,
+  onAsk,
+}: {
+  connection: ConnectionSnapshot;
+  isAsking: boolean;
+  onAsk: () => void;
+}) {
   const { id, config, state } = connection;
   const t = useText();
   const origins = useSettings((settings) => settings.origins);
@@ -102,6 +120,9 @@ function SessionHeader({ connection }: { connection: ConnectionSnapshot }) {
         <span className="min-w-0 flex-[1_1_160px] truncate font-mono text-sm text-mute" title={config.url}>
           {shortAddress(config.url)}
         </span>
+        <Button aria-pressed={isAsking} onClick={onAsk}>
+          {t('Ask AI')}
+        </Button>
         {canRecord && (
           <Button
             disabled={act.busy}

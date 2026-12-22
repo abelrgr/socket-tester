@@ -24,6 +24,16 @@ export function visibleFiller(source: VariableSource): Fill {
     });
 }
 
+/** The ones that appear in `value`, to take them somewhere else. */
+export function usedVariables(value: unknown, source: VariableSource) {
+  const used = new Map<string, { value: string; secret: boolean }>();
+  for (const [, name = ''] of JSON.stringify(value).matchAll(NAME)) {
+    const variable = source.get(name);
+    if (variable) used.set(name, { value: variable.value, secret: variable.secret });
+  }
+  return used;
+}
+
 export function fillMessage(message: Outgoing, fill: Fill): Outgoing {
   switch (message.kind) {
     case 'text':

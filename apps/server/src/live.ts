@@ -2,7 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { type Registry, type Session, SHARED } from '@socket-tester/engine';
 import { refuse } from '@socket-tester/mock';
-import { type LiveEvent, liveCommandSchema, type MessageRecord } from '@socket-tester/schema';
+import { type LiveEvent, liveCommandSchema, type MessageRecord, type MockInfo } from '@socket-tester/schema';
 import { type WebSocket, WebSocketServer } from 'ws';
 import type { Doorman } from './identity.ts';
 import type { Jobs } from './jobs.ts';
@@ -62,6 +62,11 @@ export class Live {
   libraryChanged(owner: string | null): void {
     for (const client of this.#clients)
       if (owner === null || client.owner === owner) client.send({ type: 'library' });
+  }
+
+  mockChanged(owner: string | null, mock: MockInfo): void {
+    for (const client of this.#clients)
+      if (owner === null || client.owner === owner) client.send({ type: 'mock', mock });
   }
 
   follow(jobs: Jobs): void {

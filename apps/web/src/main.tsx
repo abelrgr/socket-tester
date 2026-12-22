@@ -7,6 +7,8 @@ import { loadSession, useLive } from './lib/live.ts';
 import { useText } from './lib/text.ts';
 import { Compare } from './screens/compare.tsx';
 import { Docs } from './screens/docs.tsx';
+import { Load } from './screens/load.tsx';
+import { MockScreen, Mocks } from './screens/mocks.tsx';
 import { MyApp } from './screens/my-app.tsx';
 import { NewConnection } from './screens/new-connection.tsx';
 import { Recording } from './screens/recording.tsx';
@@ -72,6 +74,14 @@ export const newRoute = createRoute({
   }),
 });
 
+const loadRoute = createRoute({
+  getParentRoute: () => root,
+  path: '/load',
+  component: Load,
+  validateSearch: (search: Record<string, unknown>): { scenario?: string } =>
+    typeof search.scenario === 'string' ? { scenario: search.scenario } : {},
+});
+
 const router = createRouter({
   routeTree: root.addChildren([
     at('/', Home),
@@ -84,6 +94,9 @@ const router = createRouter({
     at('/recordings/$id/compare', Compare),
     at('/scenarios', Scenarios),
     at('/scenarios/$id', ScenarioScreen),
+    at('/mocks', Mocks),
+    at('/mocks/$id', MockScreen),
+    loadRoute,
     at('/docs/$page', Docs),
   ]),
   scrollRestoration: true,

@@ -7,6 +7,7 @@ import { connect as tlsConnect } from 'node:tls';
 import type { Step } from '@socket-tester/schema';
 import { EngineError, fromNetworkError } from './failure.ts';
 import { isLoopbackName, isPublicAddress, type NetworkPolicy } from './policy.ts';
+import { type NetworkConditions, SlowSocket } from './slow-socket.ts';
 
 export interface Target {
   host: string;
@@ -20,6 +21,8 @@ interface DialerOptions {
   policy: NetworkPolicy;
   trusted: boolean;
   onStep: (step: Step) => void;
+  /** Makes the network worse on purpose. */
+  network?: NetworkConditions | undefined;
   /** Protocol names to offer over TLS. */
   alpn?: string[];
 }
@@ -63,7 +66,10 @@ export class Dialer extends Agent {
   /** For the protocols that are not HTTP and want the socket itself. */
   async dial(target: Target): Promise<Socket> {
     try {
-      return await this.#dial(target);
+      const socket = await this.#dial(target);
+      return this.#options.network
+        ? (new SlowSocket(socket, this.#options.network) as unknown as Socket)
+        : socket;
     } catch (error) {
       this.failure ??= fromNetworkError(error);
       throw this.failure;

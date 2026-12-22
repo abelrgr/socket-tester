@@ -5,7 +5,7 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/run-command.ts"
+    ".": "./src/index.ts"
   },
   "dependencies": {
     "@socket-tester/engine": "workspace:*",

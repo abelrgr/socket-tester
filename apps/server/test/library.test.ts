@@ -22,7 +22,7 @@ async function orders(browser: Browser, options = '&rate=100') {
 }
 
 async function finished<K extends Job['kind']>(browser: Browser, job: { id: string }, _kind: K) {
-  const isOver = (one: Job) => (one.kind === 'run' ? one.result.status : one.status) !== 'running';
+  const isOver = (one: Job) => (one.kind === 'comparison' ? one.status : one.result.status) !== 'running';
   await until(async () => isOver(await get(browser, `/api/jobs/${job.id}`)), 12_000);
   return (await get(browser, `/api/jobs/${job.id}`)) as Extract<Job, { kind: K }>;
 }
@@ -141,7 +141,9 @@ describe('scenarios', () => {
       path: mismatch?.path,
       value: mismatch?.actual,
     });
-    expect((await get(browser, `/api/scenarios/${file}`)).text).toBe(text.replace('a: 2', 'a: 1'));
+    expect((await get(browser, `/api/scenarios/${file}`)).text).toBe(
+      `name: Mine\n${text.replace('a: 2', 'a: 1')}`,
+    );
     expect((await finished(browser, await runOf(browser, file), 'run')).result.status).toBe('passed');
   });
 
@@ -164,7 +166,7 @@ describe('scenarios', () => {
     await browser.fetch(`/api/scenarios/${body.id}`, 'PUT', { text: 'connect: a\nsteps:\n  - nothing: 1\n' });
     expect((await get(browser, '/api/scenarios'))[0].problem).toMatch(/^Line 3: Each step/);
     const run = await browser.fetch(`/api/scenarios/${body.id}/run`, 'POST');
-    expect([run.status, run.body.error.code]).toEqual([400, 'BAD_SCENARIO']);
+    expect([run.status, run.body.error.code]).toEqual([400, 'BAD_FILE']);
     await browser.fetch(`/api/scenarios/${body.id}`, 'PUT', {
       text: 'connect: a.ws.yaml\nsteps:\n  - wait: 1s\n',
     });

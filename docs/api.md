@@ -34,7 +34,10 @@ The answer has its `id`. Ask for it again to see the state and the steps.
 | `GET /api/recordings`                       | Recordings. Add `/:id/file` to download one              |
 | `POST /api/comparisons`                     | Replays a recording against another address and compares |
 | `POST /api/scenarios/:id/run`               | Runs a scenario                                          |
-| `GET /api/jobs/:id`                         | Result of a comparison or a scenario                     |
+| `POST /api/scenarios/:id/load`              | Starts a load test. `GET` gives the last results         |
+| `GET /api/jobs/:id`                         | Result of a comparison, a scenario or a load test        |
+| `POST /api/mocks`                           | Makes a mock server with `name` and `text`               |
+| `POST /api/mocks/:id/control`               | `stop`, `start`, `drop`, `restart`, `silent`, `flood`…   |
 | `WS /api/live`                              | Everything, as it happens                                |
 
 ## Messages
@@ -45,4 +48,6 @@ The answer has its `id`. Ask for it again to see the state and the steps.
 | Socket.IO  | `{"kind":"event","event":"join","args":[{"room":"support"}],"ack":true}`        |
 | MQTT, AMQP | `{"kind":"publish","topic":"lights/kitchen","data":"on"}`                       |
 
-A key only sees the connections it opened.
+A key only sees the connections it opened, and the ones opened with `"shared": true`, which everyone sees.
+
+For an agent there is something better: see [Connect an agent](agents.md).

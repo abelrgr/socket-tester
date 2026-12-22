@@ -97,3 +97,47 @@ export async function startTestServer(page: Page, app: App, name: string, rate =
 
 export const editor = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
 export const rows = (page: Page) => page.getByRole('grid', { name: 'Messages' }).getByRole('row');
+
+/** What Claude would answer, in the same pieces that its API sends. */
+export async function answerWith(page: Page, answer: object) {
+  const asked: { key: string | undefined; body: Record<string, unknown> }[] = [];
+  await page.route('https://api.anthropic.com/**', async (route) => {
+    const request = route.request();
+    asked.push({ key: request.headers().authorization, body: request.postDataJSON() });
+    const text = JSON.stringify(answer);
+    const usage = { input_tokens: 1_200, output_tokens: 0 };
+    const events = [
+      {
+        type: 'message_start',
+        message: {
+          id: 'msg_1',
+          type: 'message',
+          role: 'assistant',
+          model: 'claude-opus-5-6',
+          content: [],
+          stop_reason: null,
+          stop_sequence: null,
+          usage,
+        },
+      },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      ...(text.match(/[\s\S]{1,40}/g) ?? []).map((part) => ({
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'text_delta', text: part },
+      })),
+      { type: 'content_block_stop', index: 0 },
+      {
+        type: 'message_delta',
+        delta: { stop_reason: 'end_turn', stop_sequence: null },
+        usage: { output_tokens: 300 },
+      },
+      { type: 'message_stop' },
+    ];
+    await route.fulfill({
+      headers: { 'content-type': 'text/event-stream', 'access-control-allow-origin': '*' },
+      body: events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''),
+    });
+  });
+  return asked;
+}

@@ -3,6 +3,7 @@ import type {
   Job,
   LiveCommand,
   LiveEvent,
+  MockInfo,
   RecordingInfo,
   ScenarioInfo,
   Workspace,
@@ -24,7 +25,8 @@ interface LiveState {
   workspace: Workspace | null;
   recordings: RecordingInfo[];
   scenarios: ScenarioInfo[];
-  /** Scenarios and comparisons started from this browser. */
+  mocks: MockInfo[];
+  /** Scenarios, comparisons and load tests started from this browser. */
   jobs: Map<string, Job>;
 }
 
@@ -36,6 +38,7 @@ export const useLive = create<LiveState>()(() => ({
   workspace: null,
   recordings: [],
   scenarios: [],
+  mocks: [],
   jobs: new Map(),
 }));
 
@@ -67,8 +70,8 @@ export async function loadWorkspace(): Promise<void> {
 }
 
 export async function loadLibrary(): Promise<void> {
-  const [recordings, scenarios] = await Promise.all([api.recordings(), api.scenarios()]);
-  useLive.setState({ recordings, scenarios });
+  const [recordings, scenarios, mocks] = await Promise.all([api.recordings(), api.scenarios(), api.mocks()]);
+  useLive.setState({ recordings, scenarios, mocks });
 }
 
 /** Also used with the answer of the request that started it. A later update may have come first. */
@@ -77,6 +80,15 @@ export function putJob(job: Job, isUpdate = false): void {
     if (!isUpdate && jobs.has(job.id)) return {};
     return { jobs: new Map(jobs).set(job.id, job) };
   });
+}
+
+/** Also used with the answer of a request, so the screen does not wait for the live update. */
+export function putMock(mock: MockInfo): void {
+  useLive.setState(({ mocks }) => ({
+    mocks: mocks.some((one) => one.id === mock.id)
+      ? mocks.map((one) => (one.id === mock.id ? mock : one))
+      : [...mocks, mock],
+  }));
 }
 
 function connect(): void {
@@ -115,6 +127,7 @@ export function signedOut(): void {
     workspace: null,
     recordings: [],
     scenarios: [],
+    mocks: [],
     jobs: new Map(),
   });
 }
@@ -143,6 +156,8 @@ function receive(event: LiveEvent): void {
     loadLibrary().catch(() => {});
   } else if (event.type === 'job') {
     putJob(event.job, true);
+  } else if (event.type === 'mock') {
+    putMock(event.mock);
   }
 }
 

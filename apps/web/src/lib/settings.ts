@@ -8,6 +8,8 @@ export type Mode = (typeof MODES)[number];
 export type Language = 'en' | 'es';
 export type TimeStyle = 'clock' | 'gap';
 
+export const DEFAULT_MODEL = 'claude-opus-5-6';
+
 export interface Settings {
   theme: Theme;
   mode: Mode;
@@ -20,6 +22,11 @@ export interface Settings {
   timeoutMs: number;
   /** The environment new connections take their variables from. */
   environment: string | null;
+  aiProvider: 'claude' | 'local';
+  aiModel: string;
+  /** Ollama. The model is empty until one is chosen, and then there is no AI. */
+  localAddress: string;
+  localModel: string;
   /** Saved connection each open session came from. */
   origins: Record<string, string>;
 }
@@ -39,6 +46,10 @@ export const useSettings = create<Settings>()(
       pingIntervalMs: 15_000,
       timeoutMs: 10_000,
       environment: null,
+      aiProvider: 'claude',
+      aiModel: DEFAULT_MODEL,
+      localAddress: 'http://localhost:11434',
+      localModel: '',
       origins: {},
     }),
     { name: 'socket-tester', version: 1 },

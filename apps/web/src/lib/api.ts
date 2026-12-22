@@ -4,7 +4,11 @@ import type {
   ConnectionSnapshot,
   EnvironmentInput,
   Job,
+  LoadOptions,
+  LoadResult,
   MessageRecord,
+  MockFault,
+  MockInfo,
   Outgoing,
   Protocol,
   ProxyInput,
@@ -166,6 +170,22 @@ export const api = {
   runScenario: (file: string, environment: string | null) =>
     call<Job>('POST', `/scenarios/${id(file)}/run`, { environment }),
   stopJob: (job: string) => call<void>('DELETE', `/jobs/${id(job)}`),
+
+  mocks: () => call<MockInfo[]>('GET', '/mocks'),
+  mock: (file: string) => call<MockInfo & { text: string }>('GET', `/mocks/${id(file)}`),
+  createMock: (
+    input: { name: string } & ({ text: string } | { recording: string } | { connection: string }),
+  ) => call<MockInfo>('POST', '/mocks', input),
+  saveMock: (file: string, text: string) => call<MockInfo>('PUT', `/mocks/${id(file)}`, { text }),
+  removeMock: (file: string) => call<void>('DELETE', `/mocks/${id(file)}`),
+  switchRule: (file: string, rule: number, off: boolean) =>
+    call<MockInfo>('PUT', `/mocks/${id(file)}/rules/${rule}`, { off }),
+  controlMock: (file: string, action: 'start' | 'stop' | MockFault) =>
+    call<MockInfo>('POST', `/mocks/${id(file)}/control`, { action }),
+
+  loadResults: (file: string) => call<LoadResult[]>('GET', `/scenarios/${id(file)}/load`),
+  startLoad: (file: string, options: LoadOptions & { environment: string | null }) =>
+    call<Job>('POST', `/scenarios/${id(file)}/load`, options),
 
   browsers: () => call<BrowserInfo[]>('GET', '/access/browsers'),
   signOutBrowser: (browser: string) => call<void>('DELETE', `/access/browsers/${id(browser)}`),

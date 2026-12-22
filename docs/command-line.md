@@ -34,4 +34,7 @@ docker run --rm -v "$PWD/sockets:/sockets" -w /sockets -e TOKEN socket-tester \
 | `--parallel 4`                    | Several scenarios at the same time                                 |
 | `--collections <folder>`          | Where the saved connections are, if it is another place            |
 
+Two more commands use the same kind of files: `socket-tester load` for a [load test](load-tests.md) and `socket-tester mock`
+for a [mock server](mock-servers.md).
+
 It ends with 0 when all of them passed, 1 when one failed and 2 when it could not start.

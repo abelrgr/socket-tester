@@ -1,4 +1,5 @@
 import type { MessageRecord, Protocol } from './connection.ts';
+import type { LoadResult } from './load.ts';
 
 export interface Mismatch {
   /** Names and positions from the top, such as ["items", 0, "price"]. */
@@ -78,6 +79,7 @@ export interface ScenarioInfo {
 /** Something that takes a while. The screen gets it again each time it changes. */
 export type Job =
   | { id: string; kind: 'run'; scenario: string; connection: string | null; result: RunResult }
+  | { id: string; kind: 'load'; scenario: string; result: LoadResult }
   | {
       id: string;
       kind: 'comparison';

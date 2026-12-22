@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import type { Connection } from '@socket-tester/engine';
+import { type Connection, EngineError } from '@socket-tester/engine';
 import { replay, runScenario, type Scenario } from '@socket-tester/runner';
-import type { CompareOptions, Job, MessageRecord } from '@socket-tester/schema';
+import type { CompareOptions, Job, LoadOptions, LoadResult, MessageRecord } from '@socket-tester/schema';
 
 const MAX_PER_OWNER = 20;
 
@@ -16,7 +16,7 @@ interface Events {
   change: [owner: string, job: Job];
 }
 
-/** Scenarios and comparisons that are running, and the last results. */
+/** Scenarios, comparisons and load tests that are running, and the last results. */
 export class Jobs extends EventEmitter<Events> {
   readonly #entries = new Map<string, Entry>();
 
@@ -87,6 +87,51 @@ export class Jobs extends EventEmitter<Events> {
         },
       )
       .finally(() => session.close());
+    return entry.job;
+  }
+
+  /** `start` runs it somewhere else, so measuring does not get in the way of the app. */
+  load(
+    owner: string,
+    scenario: string,
+    options: LoadOptions,
+    start: (onProgress: (result: LoadResult) => void, signal: AbortSignal) => Promise<LoadResult>,
+    onEnd: (result: LoadResult) => void,
+  ): Job {
+    // Two at once would measure each other.
+    const isTaken = [...this.#entries.values()].some(
+      ({ job }) => job.kind === 'load' && job.result.status === 'running',
+    );
+    if (isTaken) throw new EngineError('TOO_MANY', 'Another load test is running. Wait for it or stop it.');
+    const empty: LoadResult = {
+      startedAt: Date.now(),
+      options,
+      status: 'running',
+      problem: null,
+      ms: 0,
+      points: [],
+      connected: 0,
+      answered: 0,
+      failed: 0,
+      p50Ms: null,
+      p95Ms: null,
+      reconnectMs: null,
+      reasons: [],
+      isBusy: false,
+    };
+    const base = { id: randomUUID(), kind: 'load' as const, scenario };
+    const entry = this.#add(owner, { ...base, result: empty });
+    const show = (result: LoadResult) => this.#update(entry, { ...base, result });
+    start(show, entry.stop.signal)
+      .catch((error: Error): LoadResult => {
+        const { job } = entry;
+        const last = job.kind === 'load' ? job.result : empty;
+        return { ...last, status: 'failed', problem: error.message };
+      })
+      .then((result) => {
+        onEnd(result);
+        show(result);
+      });
     return entry.job;
   }
 

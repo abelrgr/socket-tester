@@ -78,7 +78,7 @@ test('documentation: search and links between pages', async ({ inside: page, app
   await page.goto(`${app.url}/docs/first-connection`);
   await page.getByRole('link', { name: 'these are the usual reasons' }).click();
   await expect(page.getByRole('heading', { name: 'It does not connect' })).toBeVisible();
-  await page.getByLabel('Search the documentation').fill('1006');
+  await page.getByLabel('Search the documentation').fill('1008');
   const links = page.getByRole('navigation', { name: 'Documentation' }).getByRole('link');
   await expect(links).toHaveText(['It keeps disconnecting']);
   await links.click();

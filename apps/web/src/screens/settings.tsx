@@ -1,4 +1,4 @@
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useState } from 'react';
 import { api, type BrowserInfo, type KeyInfo } from '../lib/api.ts';
 import { signedOut, useLive } from '../lib/live.ts';
@@ -8,6 +8,7 @@ import { Button } from '../ui/button.tsx';
 import { Choice, CopyButton, Field, Modal, Problem, Select, Toggle, useAction } from '../ui/controls.tsx';
 import { Icon, type IconName, Logo } from '../ui/icon.tsx';
 import { ModeChoice, ThemeCards } from '../ui/theme-picker.tsx';
+import { AiSettings } from './settings-ai.tsx';
 import { DataSettings } from './settings-data.tsx';
 import { VariableSettings } from './settings-variables.tsx';
 
@@ -16,6 +17,7 @@ const SECTIONS = {
   connections: 'Connections',
   variables: 'Variables',
   data: 'Data',
+  ai: 'AI',
   access: 'Access',
   shortcuts: 'Shortcuts',
   about: 'About',
@@ -35,6 +37,7 @@ export function SettingsDialog() {
     connections: () => <Connections />,
     variables: () => <VariableSettings />,
     data: () => <DataSettings />,
+    ai: () => <AiSettings />,
     access: () => (session?.passwordRequired ? <Access /> : <NoPassword />),
     shortcuts: () => <Shortcuts />,
     about: () => <About />,
@@ -280,6 +283,14 @@ function Access() {
           {t('Create key')}
         </Button>
       </form>
+      <p className="m-0 mt-3 text-sm text-mute">
+        {t('An agent such as Claude Code connects to {address} with one of these keys.', {
+          address: `${location.origin}/mcp`,
+        })}{' '}
+        <Link to="/docs/$page" params={{ page: 'agents' }} search={{}} className="underline">
+          {t('How to connect an agent')}
+        </Link>
+      </p>
       {created && (
         <div className="mt-3 rounded-md border border-received p-3" role="status">
           <p className="m-0 mb-2">{t('Copy it now. It is not shown again.')}</p>

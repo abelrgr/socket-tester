@@ -2,7 +2,7 @@ import type { ConnectionConfig, MessageRecord } from '@socket-tester/schema';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api.ts';
-import { useLive } from '../lib/live.ts';
+import { putMock, useLive } from '../lib/live.ts';
 import { MessageList } from '../lib/messages.ts';
 import { PROTOCOLS } from '../lib/protocols.ts';
 import { useSettings } from '../lib/settings.ts';
@@ -51,7 +51,12 @@ function Loaded({ id }: { id: string }) {
       isWanted = false;
     };
   }, [list, load.start]);
-  const act = useAction(async (what: 'scenario' | 'delete') => {
+  const act = useAction(async (what: 'scenario' | 'mock' | 'delete') => {
+    if (what === 'mock') {
+      const made = await api.createMock({ name: header?.name ?? id, recording: id });
+      putMock(made);
+      return navigate({ to: '/mocks/$id', params: { id: made.id } });
+    }
     if (what === 'scenario') {
       const made = await api.createScenario({ name: header?.name ?? id, recording: id });
       return navigate({ to: '/scenarios/$id', params: { id: made.id } });
@@ -86,6 +91,11 @@ function Loaded({ id }: { id: string }) {
             <Button disabled={act.busy || !header} onClick={() => act.start('scenario')}>
               {t('Make a scenario')}
             </Button>
+            {header?.config.protocol === 'websocket' && (
+              <Button disabled={act.busy} onClick={() => act.start('mock')}>
+                {t('Make a mock server')}
+              </Button>
+            )}
             <Link to="/recordings/$id/compare" params={{ id }} className={buttonClass('primary')}>
               {t('Compare with another server')}
             </Link>

@@ -25,6 +25,8 @@ test('records a session and opens it again', async ({ inside: page, app }) => {
   expect(readdirSync(join(app.directory, 'recordings'))).toEqual(['orders-feed.session.jsonl']);
   await link.click();
   await expect(page.getByRole('heading', { name: 'Orders feed', level: 1 })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Orders feed', level: 1 })).toBeVisible();
   await expect(rows(page).filter({ hasText: 'pong' })).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0);
   await rows(page).filter({ hasText: 'pong' }).click();

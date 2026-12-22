@@ -2,12 +2,21 @@ import { createReadStream } from 'node:fs';
 import { extname } from 'node:path';
 import { Readable } from 'node:stream';
 import type { HttpBindings } from '@hono/node-server';
-import { Connection, EngineError, InterceptedSession, type Registry } from '@socket-tester/engine';
+import { createMcpHandler } from '@modelcontextprotocol/server';
+import {
+  Connection,
+  EngineError,
+  InterceptedSession,
+  type Registry,
+  SHARED,
+  usedVariables,
+} from '@socket-tester/engine';
 import type { TestServers } from '@socket-tester/mock';
 import {
   acceptValue,
   addStep,
-  ScenarioError,
+  FileError,
+  mockFrom,
   scenarioFrom,
   stepFrom,
   withoutDefaults,
@@ -17,6 +26,9 @@ import {
   type ConnectionConfig,
   connectionConfigSchema,
   environmentSchema,
+  type LoadResult,
+  loadOptionsSchema,
+  MOCK_FAULTS,
   outgoingSchema,
   proxySchema,
   savedConnectionSchema,
@@ -34,9 +46,11 @@ import { Attempts } from './attempts.ts';
 import type { Env } from './env.ts';
 import { COOKIE, type Doorman, type Identity } from './identity.ts';
 import type { Jobs } from './jobs.ts';
+import type { Library } from './library.ts';
 import type { Live } from './live.ts';
+import type { LoadTask } from './load-worker.ts';
+import { type Call, createMcpServer } from './mcp.ts';
 import type { Recordings } from './recordings.ts';
-import type { Scenarios } from './scenarios.ts';
 import type { WebFile } from './web.ts';
 import type { Workspaces } from './workspace.ts';
 
@@ -59,7 +73,7 @@ const STATUS: Record<string, ContentfulStatusCode> = {
   LAST_ONE: 409,
   NOT_HERE: 409,
   NOT_A_RECORDING: 400,
-  BAD_SCENARIO: 400,
+  BAD_FILE: 400,
 };
 
 export interface AppContext {
@@ -71,9 +85,14 @@ export interface AppContext {
   workspaces: Workspaces;
   recordings: Recordings;
   /** Everyone's on a server of your own, or one per visitor on a public one. */
-  scenariosOf: (owner: string) => Scenarios;
+  libraryOf: (owner: string) => Library;
   jobs: Jobs;
   live: Live;
+  startLoad: (
+    task: Omit<LoadTask, 'policy' | 'port' | 'mocks'>,
+    onProgress: (result: LoadResult) => void,
+    signal: AbortSignal,
+  ) => Promise<LoadResult>;
   /** The interface, or null when it is not built. */
   web: Map<string, WebFile> | null;
   /** Address of this same server, seen from the inside. */
@@ -89,6 +108,8 @@ const keySchema = z.object({ name: z.string().trim().min(1).max(100) });
 const openSchema = z.object({
   config: connectionConfigSchema,
   environment: z.string().nullable().default(null),
+  /** For everyone who can enter, and not only for who opens it. An agent works like this, so people can watch. */
+  shared: z.boolean().default(false),
 });
 const nameSchema = z.string().trim().min(1).max(100);
 const textSchema = z.string().max(1024 * 1024);
@@ -101,6 +122,9 @@ const compareSchema = z.object({
   look: z.enum(['values', 'shape']).default('values'),
   ignore: z.array(z.string().max(200)).max(100).default([]),
 });
+const loadSchema = loadOptionsSchema.extend({ environment: z.string().nullable().default(null) });
+/** A stranger's server is not ours to test, so a visitor can only do a small one. */
+const PUBLIC_LOAD = { clients: 50, ms: 2 * 60_000 };
 const rangeSchema = z.object({
   after: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(1).max(1_000).default(200),
@@ -125,9 +149,10 @@ export function createApp({
   testServers,
   workspaces,
   recordings,
-  scenariosOf,
+  libraryOf,
   jobs,
   live,
+  startLoad,
   web,
   origin,
 }: AppContext): Hono<HonoEnv> {
@@ -144,6 +169,8 @@ export function createApp({
         // The message editor writes its styles from JavaScript.
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:'],
+        // For the AI, with the key of each person: to Anthropic, or to a model on their own computer.
+        connectSrc: ["'self'", 'https://api.anthropic.com', 'http://localhost:*', 'http://127.0.0.1:*'],
         objectSrc: ["'none'"],
         baseUri: ["'none'"],
         formAction: ["'self'"],
@@ -153,7 +180,7 @@ export function createApp({
   );
   app.onError((error, c) => {
     if (error instanceof EngineError) return fail(c, STATUS[error.code] ?? 502, error.code, error.message);
-    if (error instanceof ScenarioError) return fail(c, 400, 'BAD_SCENARIO', error.message);
+    if (error instanceof FileError) return fail(c, 400, 'BAD_FILE', error.message);
     if (error instanceof BusyError) return fail(c, 503, 'BUSY', 'Too many people are signing in. Try again.');
     if (error instanceof HTTPException)
       return fail(c, error.status as ContentfulStatusCode, 'BAD_REQUEST', error.message);
@@ -317,11 +344,12 @@ export function createApp({
     return c.body(null, 204);
   });
 
-  const find = (c: Context<HonoEnv>) => {
-    const connection = registry.get(c.get('identity').owner, c.req.param('id') ?? '');
-    if (!connection) throw new EngineError('NOT_FOUND', 'That connection does not exist.');
-    return connection;
+  const sessionOf = (c: Context<HonoEnv>, id: string) => {
+    const session = registry.get(c.get('identity').owner, id);
+    if (!session) throw new EngineError('NOT_FOUND', 'That connection does not exist.');
+    return session;
   };
+  const find = (c: Context<HonoEnv>) => sessionOf(c, c.req.param('id') ?? '');
   /** One that we opened, and not one of an app that passes through here. */
   const findOwn = (c: Context<HonoEnv>) => {
     const session = find(c);
@@ -332,9 +360,10 @@ export function createApp({
     c.json(registry.list(c.get('identity').owner).map((connection) => connection.snapshot())),
   );
   app.post('/api/connections', async (c) => {
-    const { config, environment } = await readJson(c, openSchema);
-    const { owner } = c.get('identity');
-    const workspace = workspaces.for(owner);
+    const { config, environment, shared } = await readJson(c, openSchema);
+    const isShared = shared && env.SOCKET_TESTER_MODE !== 'public';
+    const owner = isShared ? SHARED : c.get('identity').owner;
+    const workspace = workspaceOf(c);
     if (environment) workspace.environmentName(environment);
     const connection = registry.create(owner, config, {
       environment,
@@ -440,8 +469,8 @@ export function createApp({
     return c.body(null, 204);
   });
 
-  const mine = (c: Context<HonoEnv>) => scenariosOf(c.get('identity').owner);
-  const scenariosChanged = (c: Context<HonoEnv>) =>
+  const mine = (c: Context<HonoEnv>) => libraryOf(c.get('identity').owner).scenarios;
+  const libraryChanged = (c: Context<HonoEnv>) =>
     live.libraryChanged(env.SOCKET_TESTER_MODE === 'public' ? c.get('identity').owner : null);
   app.get('/api/scenarios', (c) => c.json(mine(c).list()));
   app.get('/api/scenarios/:id', (c) => c.json({ text: mine(c).text(c.req.param('id')) }));
@@ -456,7 +485,7 @@ export function createApp({
       ]),
     );
     const id = mine(c).create(input.name, await firstText(c, input));
-    scenariosChanged(c);
+    libraryChanged(c);
     return c.json({ id }, 201);
   });
   const messageOf = (c: Context<HonoEnv>, connection: string, seq: number) => {
@@ -495,12 +524,13 @@ export function createApp({
   app.put('/api/scenarios/:id', async (c) => {
     const { text } = await readJson(c, z.object({ text: textSchema }));
     mine(c).save(c.req.param('id'), text);
-    scenariosChanged(c);
+    libraryChanged(c);
     return c.body(null, 204);
   });
   app.delete('/api/scenarios/:id', (c) => {
     mine(c).remove(c.req.param('id'));
-    scenariosChanged(c);
+    libraryOf(c.get('identity').owner).loads.remove(c.req.param('id'));
+    libraryChanged(c);
     return c.body(null, 204);
   });
   app.post('/api/scenarios/:id/steps', async (c) => {
@@ -513,15 +543,62 @@ export function createApp({
     // Read first, so a file with mistakes is not made worse.
     mine(c).read(id);
     mine(c).save(id, addStep(mine(c).text(id), stepFrom(message)));
-    scenariosChanged(c);
+    libraryChanged(c);
     return c.body(null, 204);
   });
   app.post('/api/scenarios/:id/accept', async (c) => {
     const input = await readJson(c, z.object({ step: z.number().int().min(0), path, value: z.unknown() }));
     const id = c.req.param('id');
     mine(c).save(id, acceptValue(mine(c).text(id), input.step, input.path, input.value));
-    scenariosChanged(c);
+    libraryChanged(c);
     return c.body(null, 204);
+  });
+
+  const mocksOf = (c: Context<HonoEnv>) => libraryOf(c.get('identity').owner).mocks;
+  app.get('/api/mocks', (c) => c.json(mocksOf(c).list()));
+  app.get('/api/mocks/:id', (c) => {
+    const id = c.req.param('id');
+    return c.json({ ...mocksOf(c).info(id), text: mocksOf(c).text(id) });
+  });
+  app.post('/api/mocks', async (c) => {
+    const input = await readJson(
+      c,
+      z.union([
+        z.object({ name: nameSchema, text: textSchema }),
+        z.object({ name: nameSchema, recording: z.string() }),
+        /** From what is in the memory of a session. */
+        z.object({ name: nameSchema, connection: z.string() }),
+      ]),
+    );
+    const text =
+      'text' in input
+        ? input.text
+        : mockFrom(
+            input.name,
+            'recording' in input
+              ? await recordings.messages(input.recording, 0, MAX_COMPARED)
+              : sessionOf(c, input.connection).log.after(0, MAX_COMPARED),
+          );
+    const mock = mocksOf(c).create(input.name, text);
+    libraryChanged(c);
+    return c.json(mock, 201);
+  });
+  app.put('/api/mocks/:id', async (c) => {
+    const { text } = await readJson(c, z.object({ text: textSchema }));
+    return c.json(mocksOf(c).save(c.req.param('id'), text));
+  });
+  app.delete('/api/mocks/:id', (c) => {
+    mocksOf(c).remove(c.req.param('id'));
+    libraryChanged(c);
+    return c.body(null, 204);
+  });
+  app.put('/api/mocks/:id/rules/:rule', async (c) => {
+    const { off } = await readJson(c, z.object({ off: z.boolean() }));
+    return c.json(mocksOf(c).switchRule(c.req.param('id'), Number(c.req.param('rule')), off));
+  });
+  app.post('/api/mocks/:id/control', async (c) => {
+    const { action } = await readJson(c, z.object({ action: z.enum(['start', 'stop', ...MOCK_FAULTS]) }));
+    return c.json(mocksOf(c).control(c.req.param('id'), action));
   });
 
   /** Opens a session for a job. It stays after the job, to look at its messages, until the next one like it. */
@@ -542,6 +619,13 @@ export function createApp({
       return connection;
     };
   };
+  const readyToRun = (c: Context<HonoEnv>, id: string) => {
+    const scenario = mine(c).read(id);
+    const { connect } = scenario;
+    const config = typeof connect === 'string' ? workspaceOf(c).connection(connect) : connect;
+    if (!config) throw new FileError(`There is no saved connection called ${String(connect)}`, null);
+    return { scenario, config };
+  };
   app.post('/api/scenarios/:id/run', async (c) => {
     const { environment } = await readJson(
       c,
@@ -550,15 +634,37 @@ export function createApp({
     );
     const { owner } = c.get('identity');
     const id = c.req.param('id');
-    const scenario = mine(c).read(id);
-    const config =
-      typeof scenario.connect === 'string'
-        ? workspaces.for(owner).connection(scenario.connect)
-        : scenario.connect;
-    if (!config)
-      throw new ScenarioError(`There is no saved connection called ${String(scenario.connect)}`, null);
+    const { scenario, config } = readyToRun(c, id);
     const open = openFor(owner, id, { ...config, name: scenario.name }, environment);
     return c.json(jobs.runScenario(owner, id, scenario, open), 201);
+  });
+  app.get('/api/scenarios/:id/load', (c) => {
+    const { scenarios, loads } = libraryOf(c.get('identity').owner);
+    const id = c.req.param('id');
+    scenarios.text(id);
+    return c.json(loads.list(id));
+  });
+  app.post('/api/scenarios/:id/load', async (c) => {
+    const { environment, ...options } = await readJson(c, loadSchema);
+    const { owner } = c.get('identity');
+    const id = c.req.param('id');
+    const { scenario, config } = readyToRun(c, id);
+    if (env.SOCKET_TESTER_MODE === 'public') {
+      const isShort = options.upMs + options.holdMs + options.downMs <= PUBLIC_LOAD.ms;
+      if (options.clients > PUBLIC_LOAD.clients || !isShort)
+        return fail(c, 400, 'BAD_REQUEST', 'Here a load test has 50 clients and two minutes at most.');
+    }
+    const variables = usedVariables([config, scenario], workspaces.for(owner).variables(environment));
+    const job = jobs.load(
+      owner,
+      id,
+      options,
+      (...rest) => startLoad({ scenario, config, options, variables }, ...rest),
+      (result) => {
+        if (result.status !== 'stopped') libraryOf(owner).loads.add(id, result);
+      },
+    );
+    return c.json(job, 201);
   });
   app.post('/api/comparisons', async (c) => {
     const input = await readJson(c, compareSchema);
@@ -583,11 +689,53 @@ export function createApp({
       : fail(c, 404, 'NOT_FOUND', 'That result does not exist any more.'),
   );
 
+  /** Without a password there are no keys, and all the agents are the same guest. */
+  const agent = doorman.newGuest();
+  app.all('/mcp', async (c) => {
+    if (env.SOCKET_TESTER_MODE === 'public')
+      return fail(c, 404, 'NOT_FOUND', 'The public version has no access for agents.');
+    const { incoming } = c.env;
+    const problem = doorman.reject(incoming);
+    if (problem) return fail(c, 403, 'OTHER_SITE', problem);
+    if (access.required && doorman.identify(incoming)?.kind !== 'key')
+      return fail(
+        c,
+        401,
+        'SIGN_IN',
+        'Send an API key as "Authorization: Bearer <key>". Make one in Settings.',
+      );
+    // The same routes as everybody, with the same rules.
+    const asked = access.required
+      ? incoming
+      : Object.create(incoming, {
+          headers: { value: { host: incoming.headers.host, cookie: `${COOKIE}=${agent}` } },
+        });
+    const call: Call = async (path, method = 'GET', body) => {
+      const response = await app.request(
+        path,
+        { method, ...(body !== undefined && { body: JSON.stringify(body) }) },
+        { ...c.env, incoming: asked },
+      );
+      const text = await response.text();
+      const json = text ? JSON.parse(text) : null;
+      if (!response.ok) throw new Error(json?.error?.message ?? `It answered ${response.status}.`);
+      return json;
+    };
+    const address =
+      env.PUBLIC_URL || `${doorman.isSecure(incoming) ? 'https' : 'http'}://${incoming.headers.host}`;
+    const handler = createMcpHandler(() => createMcpServer(call, VERSION, address), {
+      onerror: (error) => console.error(error),
+    });
+    return handler.fetch(c.req.raw);
+  });
+
   app.get('*', (c) => {
     if (c.req.path.startsWith('/api/')) return c.notFound();
     if (!web) return c.text(`Socket Tester ${VERSION} is running, but its interface is not built.\n`, 503);
     // The interface has its own pages, and all of them start from the same file.
-    const file = web.get(c.req.path) ?? (extname(c.req.path) === '' ? web.get('/index.html') : undefined);
+    // The address of some of them ends with the name of a file, such as /scenarios/login.scenario.yaml.
+    const isPage = extname(c.req.path) === '' || /^\/(scenarios|mocks|recordings)\//.test(c.req.path);
+    const file = web.get(c.req.path) ?? (isPage ? web.get('/index.html') : undefined);
     if (!file) return c.notFound();
     c.header('Content-Type', file.type);
     c.header('Cache-Control', file.isFixed ? 'public, max-age=31536000, immutable' : 'no-cache');

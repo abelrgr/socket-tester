@@ -44,6 +44,8 @@ export interface NetworkPolicy {
   allowPrivate: boolean;
   /** Addresses that are always allowed, such as our own test servers. */
   isTrusted?: (url: URL) => boolean;
+  /** Another way to the same place, for an address of our own that cannot be reached from the inside. */
+  shortcut?: (url: URL) => URL | null;
   /** Inside Docker `localhost` is the container, so it can point to the host instead. */
   localhostAlias?: string;
 }

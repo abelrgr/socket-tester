@@ -2,9 +2,6 @@
 
 Test, record and automate WebSocket, Socket.IO, SSE, MQTT and AMQP connections.
 
-> **Version 2 is being built.** Everything below works today. Load tests, mocks of your own server, AI and access for
-> agents come next.
-
 ## What it does
 
 - **Explains each connection** step by step, and tells you why it failed and how to fix it.
@@ -14,6 +11,10 @@ Test, record and automate WebSocket, Socket.IO, SSE, MQTT and AMQP connections.
 - **Watches your own app**: put it between your app and its server, and stop, change or drop any message.
 - **Records sessions**, and compares them with another server to see what a release changed.
 - **Runs scenarios** written in small files, in the app, in the terminal and in your CI.
+- **Replaces the server** with a mock that answers by rules, and breaks it on purpose to see what your app does.
+- **Tests under load**, with up to 2,000 clients and bad networks, against the limits you choose.
+- **Explains with AI**, using your own Claude key or a model on your computer. Secrets are taken out first.
+- **Works with agents** such as Claude Code, which can connect, test and leave scenarios behind.
 - **Keeps tokens fresh**, by signing in before connecting and again when they expire.
 - **Stays yours**: one Docker image, a password, plain files you can keep in Git, no tracking.
 
@@ -47,6 +48,8 @@ It is in the [docs](docs) folder, and also inside the app:
 - [Watch your own app](docs/own-app.md)
 - [Record and compare](docs/recordings.md)
 - [Write a scenario](docs/scenarios.md) and [run it in your CI](docs/command-line.md)
+- [Make a mock server](docs/mock-servers.md) and [run a load test](docs/load-tests.md)
+- [Ask the AI](docs/ai.md) and [connect an agent](docs/agents.md)
 - [It does not connect](docs/does-not-connect.md)
 - [API](docs/api.md)
 
@@ -76,9 +79,9 @@ TEST_AMQP_URL=amqp://guest:guest@127.0.0.1:5672 pnpm test
 | ----------------- | ------------------------------------------------------------------------------------ |
 | `apps/web`        | The interface                                                                        |
 | `apps/server`     | Web server: password, limits, saved files, tokens, API and live updates              |
-| `apps/cli`        | The `run` command, for scenarios in the terminal                                     |
+| `apps/cli`        | The commands `run`, `load` and `mock`, for the terminal                              |
 | `packages/engine` | Connections: diagnosis, reconnecting, message log, round trips, your own app         |
-| `packages/runner` | Scenarios, recordings and comparisons                                                |
+| `packages/runner` | Scenarios, recordings, comparisons, load tests and mock servers                      |
 | `packages/mock`   | Test servers with example data                                                       |
 | `packages/schema` | Types and validation shared by all of them                                           |
 | `docs`            | Documentation. The app shows these same files                                        |
