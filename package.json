@@ -12,18 +12,23 @@
   },
   "scripts": {
     "dev": "node --watch apps/server/src/main.ts",
-    "build": "pnpm --filter @socket-tester/server build",
+    "build": "pnpm --filter @socket-tester/web build && pnpm --filter @socket-tester/server build",
     "check": "pnpm run lint && pnpm run typecheck && pnpm run test",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "typecheck": "tsc -p tsconfig.json && tsc -p apps/web/tsconfig.json",
+    "test": "vitest run",
+    "dev:web": "pnpm --filter @socket-tester/web dev",
+    "test:browser": "pnpm --filter @socket-tester/web build && playwright test"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@biomejs/biome": "^2.6.11",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",
     "typescript": "^7.1.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "ws": "^8.23.4"
   }
 }

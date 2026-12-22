@@ -58,6 +58,14 @@ describe('password', () => {
     expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(50);
   });
 
+  it('lets many people in at the same moment', async () => {
+    const { origin } = await start({ TRUST_PROXY: '1' });
+    const people = Array.from({ length: 12 }, (_, index) =>
+      new Browser(origin).signIn(PASSWORD, { 'x-forwarded-for': `7.7.7.${index}` }),
+    );
+    expect((await Promise.all(people)).map((one) => one.status)).toEqual(Array(12).fill(201));
+  });
+
   it('cannot be tricked with X-Forwarded-For', async () => {
     const plain = await start();
     const visitor = new Browser(plain.origin);

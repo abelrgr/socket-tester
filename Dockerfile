@@ -2,7 +2,9 @@ FROM node:26-alpine AS build
 WORKDIR /app
 RUN npm install --global pnpm@12.30.1
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY patches patches
 COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
 COPY packages/engine/package.json packages/engine/
 COPY packages/mock/package.json packages/mock/
 COPY packages/schema/package.json packages/schema/
@@ -16,6 +18,7 @@ LABEL org.opencontainers.image.title="Socket Tester" \
       org.opencontainers.image.licenses="MIT"
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 DATA_DIR=/data
 COPY --from=build /app/apps/server/dist/main.mjs /app/main.mjs
+COPY --from=build /app/apps/web/dist /app/web
 COPY LICENSE /app/
 RUN printf '#!/bin/sh\nexec node /app/main.mjs "$@"\n' > /usr/local/bin/socket-tester \
  && chmod +x /usr/local/bin/socket-tester \

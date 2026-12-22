@@ -7,7 +7,9 @@ export default defineConfig({
   target: 'node24',
   dts: false,
   minify: false,
-  // Optional native speedups of `ws`. It works without them and checks for itself.
-  external: ['bufferutil', 'utf-8-validate'],
-  noExternal: [/.*/],
+  deps: {
+    alwaysBundle: [/.*/],
+    // Optional native speedups of `ws`. It works without them and checks for itself.
+    neverBundle: ['bufferutil', 'utf-8-validate'],
+  },
 });

@@ -5,6 +5,7 @@ import { refuse } from '@socket-tester/mock';
 import { type LiveEvent, liveCommandSchema, type MessageRecord } from '@socket-tester/schema';
 import { type WebSocket, WebSocketServer } from 'ws';
 import type { Doorman } from './identity.ts';
+import type { Workspace, Workspaces } from './workspace.ts';
 
 export const LIVE_PATH = '/api/live';
 const FLUSH_MS = 50;
@@ -27,11 +28,13 @@ interface Watch {
 export class Live {
   readonly #registry: Registry;
   readonly #doorman: Doorman;
+  readonly #workspaces: Workspaces;
   readonly #server = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
   readonly #clients = new Set<LiveClient>();
   readonly #heartbeat: NodeJS.Timeout;
 
-  constructor(registry: Registry, doorman: Doorman) {
+  constructor(registry: Registry, doorman: Doorman, workspaces: Workspaces) {
+    this.#workspaces = workspaces;
     this.#registry = registry;
     this.#doorman = doorman;
     this.#heartbeat = setInterval(() => {
@@ -48,7 +51,7 @@ export class Live {
       return refuse(socket, 429, 'Too Many Requests');
     }
     this.#server.handleUpgrade(request, socket, head, (webSocket) => {
-      const client = new LiveClient(webSocket, owner, this.#registry);
+      const client = new LiveClient(webSocket, owner, this.#registry, this.#workspaces.for(owner));
       this.#clients.add(client);
       webSocket.once('close', () => this.#clients.delete(client));
     });
@@ -75,6 +78,7 @@ class LiveClient {
   readonly owner: string;
   readonly #socket: WebSocket;
   readonly #registry: Registry;
+  readonly #workspace: Workspace;
   readonly #watches = new Map<string, Watch>();
   readonly #changed = new Set<Connection>();
   readonly #listeners = new Map<Connection, { change: () => void; message: () => void }>();
@@ -82,13 +86,19 @@ class LiveClient {
   #statsAt = 0;
   #alive = true;
 
-  constructor(socket: WebSocket, owner: string, registry: Registry) {
+  constructor(socket: WebSocket, owner: string, registry: Registry, workspace: Workspace) {
+    this.#workspace = workspace;
+    workspace.on('change', this.#onWorkspace);
     this.#socket = socket;
     this.owner = owner;
     this.#registry = registry;
     registry.on('added', this.#onAdded);
     registry.on('removed', this.#onRemoved);
-    for (const connection of registry.list(owner)) this.#follow(connection);
+    for (const connection of registry.list(owner)) {
+      this.#follow(connection);
+      this.#send({ type: 'connection', connection: connection.snapshot() });
+    }
+    this.#send({ type: 'ready' });
     socket.on('message', (data) => this.#command(data.toString()));
     socket.on('pong', () => {
       this.#alive = true;
@@ -108,8 +118,13 @@ class LiveClient {
     setTimeout(() => this.#socket.terminate(), 1_000).unref();
   }
 
+  readonly #onWorkspace = () => this.#send({ type: 'workspace' });
+
   readonly #onAdded = (owner: string, connection: Connection) => {
-    if (owner === this.owner) this.#follow(connection);
+    if (owner !== this.owner) return;
+    this.#follow(connection);
+    this.#changed.add(connection);
+    this.#schedule(FLUSH_MS);
   };
 
   readonly #onRemoved = (owner: string, id: string) => {
@@ -130,7 +145,6 @@ class LiveClient {
     this.#listeners.set(connection, { change, message });
     connection.on('change', change);
     connection.on('message', message);
-    change();
   }
 
   #unfollow(connection: Connection): void {
@@ -220,6 +234,7 @@ class LiveClient {
   #dispose(): void {
     clearTimeout(this.#timer);
     clearTimeout(this.#settling);
+    this.#workspace.off('change', this.#onWorkspace);
     this.#registry.off('added', this.#onAdded);
     this.#registry.off('removed', this.#onRemoved);
     for (const id of [...this.#watches.keys()]) this.#unwatch(id);

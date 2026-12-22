@@ -56,8 +56,11 @@ describe('connections', () => {
       const live = other.live();
       await live.status;
       live.socket.send(JSON.stringify({ type: 'watch', id }));
-      await until(() => live.events.length > 0);
-      expect(live.events).toEqual([{ type: 'error', message: 'That connection does not exist.' }]);
+      await until(() => live.events.length > 1);
+      expect(live.events).toEqual([
+        { type: 'ready' },
+        { type: 'error', message: 'That connection does not exist.' },
+      ]);
     }
   });
 
@@ -65,10 +68,11 @@ describe('connections', () => {
     const { origin } = await start();
     const browser = await signedIn(origin);
     const post = async (body: unknown) =>
-      (await browser.fetch('/api/connections', 'POST', body)).body.error.message;
+      (await browser.fetch('/api/connections', 'POST', body === '{' ? body : { config: body })).body.error
+        .message;
     expect(await post('{')).toBe('Send valid JSON.');
     expect(await post({ protocol: 'websocket', url: 'http://x' })).toBe(
-      'url: Use an address that starts with ws:// or wss://',
+      'config.url: Use an address that starts with ws:// or wss://',
     );
     expect(await post({ protocol: 'websocket', url: 'ws://x', headers: { 'a\r\nb': '1' } })).toMatch(
       /header/i,
@@ -84,7 +88,7 @@ describe('connections', () => {
     const { config } = await testServer(browser, 'echo');
     await browser.connect(config);
     await browser.connect(config);
-    const third = await browser.fetch('/api/connections', 'POST', config);
+    const third = await browser.fetch('/api/connections', 'POST', { config });
     expect([third.status, third.body.error.code]).toEqual([429, 'TOO_MANY']);
   });
 
@@ -108,7 +112,7 @@ describe('test servers', () => {
   it('need their key', async () => {
     const { origin } = await start();
     const browser = await signedIn(origin);
-    for (const id of ['echo', 'orders', 'chat']) {
+    for (const id of ['echo', 'orders', 'chat', 'events', 'greenhouse']) {
       const { config } = await testServer(browser, id);
       const { id: connection } = await browser.connect({
         ...config,
@@ -164,6 +168,50 @@ describe('test servers', () => {
       expect.arrayContaining(['joined', 'join', 'typing', 'message']),
     );
     expect(seen.find((message: { ack?: boolean }) => message.ack).rttMs).toBeGreaterThan(0);
+  });
+
+  it('events and greenhouse: send data, and events continue after a cut', async () => {
+    const { origin } = await start();
+    const browser = await signedIn(origin);
+    const [events, greenhouse] = [
+      await testServer(browser, 'events'),
+      await testServer(browser, 'greenhouse'),
+    ];
+    const incoming = async (id: string) =>
+      (await browser.fetch(`/api/connections/${id}/messages?limit=1000`)).body.messages.filter(
+        (message: { direction: string }) => message.direction === 'in',
+      );
+    const reconnect = { baseDelayMs: 20, maxDelayMs: 20 };
+    const feed = await browser.connect({
+      ...events.config,
+      url: `${events.config.url}&rate=100&fault=drop&dropAfterMs=200`,
+      reconnect,
+    });
+    await until(async () => (await browser.fetch(`/api/connections/${feed.id}`)).body.stats.reconnects >= 2);
+    const numbers = (await incoming(feed.id)).map((message: { meta: { id: string } }) =>
+      Number(message.meta.id),
+    );
+    expect(numbers.length).toBeGreaterThan(20);
+    expect(numbers).toEqual(numbers.map((_: number, index: number) => index + 1));
+
+    const { id } = await browser.connect({ ...greenhouse.config, url: `${greenhouse.config.url}&rate=100` });
+    await until(async () => (await incoming(id)).length > 30);
+    const messages = await incoming(id);
+    expect(new Set(messages.map((message: { topic: string }) => message.topic)).size).toBe(8);
+    expect(messages.filter((message: { meta: { retain: boolean } }) => message.meta.retain)).toHaveLength(8);
+  });
+
+  it('billing: says it is not available without RabbitMQ, and works with it', async () => {
+    const without = await start();
+    expect((await testServer(await signedIn(without.origin), 'billing')).available).toBe(false);
+    const AMQP_TEST_URL = process.env.TEST_AMQP_URL;
+    if (!AMQP_TEST_URL) return;
+    const { origin } = await start({ AMQP_TEST_URL, SOCKET_TESTER_MODE: 'public' });
+    const browser = await signedIn(origin);
+    const billing = await testServer(browser, 'billing');
+    expect(billing.available).toBe(true);
+    const { id } = await browser.connect({ ...billing.config, onOpen: billing.examples });
+    await until(async () => (await browser.fetch(`/api/connections/${id}`)).body.stats.received >= 2);
   });
 
   it('can drop the connection, and the session comes back', async () => {

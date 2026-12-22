@@ -8,7 +8,7 @@ import type { Step } from '@socket-tester/schema';
 import { EngineError, fromNetworkError } from './failure.ts';
 import { isLoopbackName, isPublicAddress, type NetworkPolicy } from './policy.ts';
 
-interface Target {
+export interface Target {
   host: string;
   port: number | string;
   servername?: string;
@@ -20,6 +20,8 @@ interface DialerOptions {
   policy: NetworkPolicy;
   trusted: boolean;
   onStep: (step: Step) => void;
+  /** Protocol names to offer over TLS. */
+  alpn?: string[];
 }
 
 /**
@@ -46,12 +48,9 @@ export class Dialer extends Agent {
   }
 
   override createConnection(target: object, done?: (error: Error | null, stream: Duplex) => void): undefined {
-    this.#dial(target as Target).then(
+    this.dial(target as Target).then(
       (socket) => done?.(null, socket),
-      (error) => {
-        this.failure ??= fromNetworkError(error);
-        done?.(this.failure, undefined as unknown as Duplex);
-      },
+      (error) => done?.(error, undefined as unknown as Duplex),
     );
   }
 
@@ -59,6 +58,16 @@ export class Dialer extends Agent {
     this.#closed = true;
     super.destroy();
     for (const socket of this.#open) socket.destroy();
+  }
+
+  /** For the protocols that are not HTTP and want the socket itself. */
+  async dial(target: Target): Promise<Socket> {
+    try {
+      return await this.#dial(target);
+    } catch (error) {
+      this.failure ??= fromNetworkError(error);
+      throw this.failure;
+    }
   }
 
   async #dial(target: Target): Promise<Socket> {
@@ -101,7 +110,7 @@ export class Dialer extends Agent {
             // With no server name Node would check the certificate against "localhost".
             host,
             rejectUnauthorized: this.#options.verifyTls,
-            ALPNProtocols: ['http/1.1'],
+            ...(this.#options.alpn && { ALPNProtocols: this.#options.alpn }),
           }),
         ),
       (socket) => {

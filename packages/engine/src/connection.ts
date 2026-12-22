@@ -11,13 +11,17 @@ import {
   type Step,
   type StepName,
 } from '@socket-tester/schema';
-import type { Adapter, AdapterHooks, Incoming } from './adapter.ts';
+import type { Adapter, AdapterContext, AdapterHooks, Incoming } from './adapter.ts';
+import { openAmqp } from './amqp.ts';
 import { Dialer } from './dialer.ts';
 import { EngineError, isPermanent } from './failure.ts';
 import { MessageLog } from './message-log.ts';
+import { openMqtt } from './mqtt.ts';
 import type { NetworkPolicy } from './policy.ts';
 import { RoundTrips } from './round-trips.ts';
 import { openSocketIo } from './socketio.ts';
+import { openSse, type SseMemory } from './sse.ts';
+import { fillConfig, filler, fillMessage, type VariableSource, visibleFiller } from './variables.ts';
 import { openWebSocket } from './websocket.ts';
 
 export interface EngineLimits {
@@ -49,14 +53,32 @@ interface Events {
   message: [];
 }
 
+export interface ConnectionOptions {
+  policy: NetworkPolicy;
+  limits?: EngineLimits;
+  /** Read again on every attempt, so a renewed token is used. */
+  variables?: VariableSource;
+  /** Name of the source, only to show it. */
+  environment?: string | null;
+  /** Asked when the server refuses our credentials. True means there are new ones and it is worth another try. */
+  renew?: () => Promise<boolean>;
+}
+
+const NO_VARIABLES: VariableSource = { get: () => undefined };
+const SECURE = ['wss:', 'https:', 'mqtts:', 'amqps:'];
+
 /** One session: it connects, keeps the messages, and connects again when the link breaks. */
 export class Connection extends EventEmitter<Events> {
   readonly id: string;
   readonly config: ConnectionConfig;
+  readonly environment: string | null;
   readonly log: MessageLog;
   readonly createdAt = Date.now();
   readonly #policy: NetworkPolicy;
   readonly #limits: EngineLimits;
+  readonly #variables: VariableSource;
+  readonly #renew: (() => Promise<boolean>) | undefined;
+  readonly #sse: SseMemory = { lastEventId: '' };
   readonly #roundTrips: RoundTrips;
   readonly #stats = { sent: 0, received: 0, sentBytes: 0, receivedBytes: 0, reconnects: 0 };
   #state: ConnectionState = 'closed';
@@ -69,21 +91,22 @@ export class Connection extends EventEmitter<Events> {
   #openedAt = 0;
   /** Set while the person wants this closed, so nothing reconnects behind their back. */
   #leaving = false;
+  /** New credentials are tried once per connection, not forever. */
+  #renewed = false;
   #adapter: Adapter | null = null;
   #dialer: Dialer | null = null;
   #timer: NodeJS.Timeout | undefined;
 
-  constructor(
-    id: string,
-    config: ConnectionConfig,
-    policy: NetworkPolicy,
-    limits: EngineLimits = DEFAULT_LIMITS,
-  ) {
+  constructor(id: string, config: ConnectionConfig, options: ConnectionOptions) {
     super();
+    const { policy, limits = DEFAULT_LIMITS, variables = NO_VARIABLES, environment = null, renew } = options;
     this.id = id;
     this.config = config;
+    this.environment = environment;
     this.#policy = policy;
     this.#limits = limits;
+    this.#variables = variables;
+    this.#renew = renew;
     this.log = new MessageLog(limits.maxMessages, limits.maxLogBytes);
     this.#roundTrips = new RoundTrips(config.matchBy);
   }
@@ -97,6 +120,7 @@ export class Connection extends EventEmitter<Events> {
     return {
       id: this.id,
       config: this.config,
+      environment: this.environment,
       state: this.#state,
       steps: this.#steps,
       failure: this.#failure,
@@ -113,6 +137,7 @@ export class Connection extends EventEmitter<Events> {
     this.#leaving = false;
     this.#attempts = 0;
     this.#openedBefore = false;
+    this.#renewed = false;
     this.#connect('connecting');
   }
 
@@ -120,21 +145,42 @@ export class Connection extends EventEmitter<Events> {
     if (this.#state !== 'open' || !this.#adapter) {
       throw new EngineError('NOT_OPEN', 'The connection is not open.');
     }
-    const text = message.kind === 'event' ? JSON.stringify(message.args) : message.data;
+    const real = fillMessage(message, filler(this.#variables));
     // Before sending, because a fast server can answer before `send` comes back.
-    if (message.kind === 'text') this.#roundTrips.sent(text);
-    const sending = this.#adapter.send(message);
-    const size = message.kind === 'binary' ? Buffer.byteLength(text, 'base64') : Buffer.byteLength(text);
+    if (real.kind === 'text') this.#roundTrips.sent(real.data);
+    const sending = this.#adapter.send(real);
+    if (real.kind !== 'subscribe' && real.kind !== 'unsubscribe') {
+      this.#sent(fillMessage(message, visibleFiller(this.#variables)), sizeOf(real));
+    }
+    await sending;
+  }
+
+  /** `shown` still has the names of the secrets, never their values. */
+  #sent(shown: Outgoing, size: number): void {
     this.#stats.sent++;
     this.#stats.sentBytes += size;
-    this.#record({
-      direction: 'out',
-      kind: message.kind,
-      data: text,
-      size,
-      ...(message.kind === 'event' && { event: message.event }),
-    });
-    await sending;
+    if (shown.kind === 'publish') {
+      const { topic, encoding, data, qos, retain, exchange, contentType } = shown;
+      const extra = this.config.protocol === 'mqtt' ? { qos, retain } : { exchange };
+      this.#record({
+        direction: 'out',
+        kind: encoding === 'text' ? 'text' : 'binary',
+        data,
+        size,
+        topic,
+        meta: { ...extra, ...(contentType && { contentType }) },
+      });
+    } else if (shown.kind === 'event') {
+      this.#record({
+        direction: 'out',
+        kind: 'event',
+        event: shown.event,
+        data: JSON.stringify(shown.args),
+        size,
+      });
+    } else if (shown.kind === 'text' || shown.kind === 'binary') {
+      this.#record({ direction: 'out', kind: shown.kind, data: shown.data, size });
+    }
   }
 
   /** Ends the session on purpose. It can be opened again. */
@@ -166,18 +212,29 @@ export class Connection extends EventEmitter<Events> {
   }
 
   #connect(state: 'connecting' | 'reconnecting'): void {
-    const { config } = this;
     this.#failure = null;
     this.#retryAt = null;
     this.#steps = STEP_ORDER.map((name) => ({ name, status: 'waiting' }));
     this.#setState(state);
 
-    const url = new URL(config.url);
+    let config: ConnectionConfig;
+    let url: URL;
+    try {
+      config = fillConfig(this.config, this.#variables);
+      const parsed = URL.parse(config.url);
+      if (!parsed)
+        throw new EngineError('BAD_ADDRESS', 'The address is not valid once its variables are in place.');
+      url = parsed;
+    } catch (error) {
+      this.#ended({ reason: '', error: error as EngineError });
+      return;
+    }
     const target = config.protocol === 'socketio' ? new URL(config.path, url) : url;
     let current = true;
     let handshakeStart = performance.now();
     const dialer = new Dialer({
-      secure: url.protocol === 'wss:' || url.protocol === 'https:',
+      secure: SECURE.includes(url.protocol),
+      ...(!/^(mqtt|amqp)/.test(url.protocol) && { alpn: ['http/1.1'] }),
       verifyTls: config.verifyTls,
       policy: this.#policy,
       trusted: this.#policy.isTrusted?.(target) ?? false,
@@ -201,6 +258,12 @@ export class Connection extends EventEmitter<Events> {
       onPing: (ms) => {
         if (current) this.#pingMs = ms;
       },
+      onConfirmed: (ms) => {
+        if (current) this.#roundTrips.add(ms);
+      },
+      onNote: (event, details) => {
+        if (current) this.#note(event, details);
+      },
       onEnd: (end) => {
         if (!current) return;
         current = false;
@@ -218,14 +281,29 @@ export class Connection extends EventEmitter<Events> {
       adapter?.destroy();
     }, config.timeoutMs);
     const context = { dialer, hooks, maxPayloadBytes: this.#limits.maxPayloadBytes };
-    this.#adapter =
-      config.protocol === 'websocket' ? openWebSocket(config, context) : openSocketIo(config, context);
+    this.#adapter = this.#start(config, context);
+  }
+
+  #start(config: ConnectionConfig, context: AdapterContext): Adapter {
+    switch (config.protocol) {
+      case 'websocket':
+        return openWebSocket(config, context);
+      case 'socketio':
+        return openSocketIo(config, context);
+      case 'sse':
+        return openSse(config, context, this.#sse);
+      case 'mqtt':
+        return openMqtt(config, context);
+      case 'amqp':
+        return openAmqp(config, context);
+    }
   }
 
   #opened(): void {
     if (this.#openedBefore) this.#stats.reconnects++;
     this.#openedBefore = true;
     this.#openedAt = performance.now();
+    this.#renewed = false;
     this.#note('opened', {});
     this.#setState('open');
     for (const message of this.config.onOpen) {
@@ -253,6 +331,10 @@ export class Connection extends EventEmitter<Events> {
           step: 'handshake',
         });
       this.#fail(error);
+      if (error.unauthorized && this.#renew && !this.#renewed) {
+        this.#tryNewCredentials(error);
+        return;
+      }
       if (!this.#openedBefore || isPermanent(error)) {
         this.#giveUp(error);
         return;
@@ -275,6 +357,21 @@ export class Connection extends EventEmitter<Events> {
     this.#note('retrying', { inMs: delay, attempt: this.#attempts });
     this.#setState('reconnecting');
     this.#timer = setTimeout(() => this.#connect('reconnecting'), delay);
+  }
+
+  #tryNewCredentials(error: EngineError): void {
+    this.#renewed = true;
+    // `#leaving` can change while we wait, and then nobody wants this connection any more.
+    this.#renew?.().then(
+      (renewed) => {
+        if (this.#leaving) return;
+        if (renewed) this.#connect(this.#openedBefore ? 'reconnecting' : 'connecting');
+        else this.#giveUp(error);
+      },
+      () => {
+        if (!this.#leaving) this.#giveUp(error);
+      },
+    );
   }
 
   #giveUp(error: EngineError): void {
@@ -303,7 +400,7 @@ export class Connection extends EventEmitter<Events> {
     const kept = truncated ? bytes.subarray(0, this.#limits.maxStoredBytes) : bytes;
     const data = kept.toString(message.kind === 'binary' ? 'base64' : 'utf8');
     let { rttMs } = message;
-    if (message.kind === 'text') rttMs = this.#roundTrips.received(data);
+    if (message.kind === 'text' && !truncated) rttMs = this.#roundTrips.received(data);
     else if (rttMs !== undefined) this.#roundTrips.add(rttMs);
     this.#stats.received++;
     this.#stats.receivedBytes += size;
@@ -313,6 +410,8 @@ export class Connection extends EventEmitter<Events> {
       data,
       size,
       ...(message.event !== undefined && { event: message.event }),
+      ...(message.topic !== undefined && { topic: message.topic }),
+      ...(message.meta && { meta: message.meta }),
       ...(message.ack && { ack: true }),
       ...(truncated && { truncated }),
       ...(rttMs !== undefined && { rttMs }),
@@ -342,4 +441,13 @@ export class Connection extends EventEmitter<Events> {
     this.#state = state;
     this.emit('change');
   }
+}
+
+function sizeOf(message: Outgoing): number {
+  if (message.kind === 'event') return Buffer.byteLength(JSON.stringify(message.args));
+  if (message.kind === 'text') return Buffer.byteLength(message.data);
+  if (message.kind === 'binary') return Buffer.byteLength(message.data, 'base64');
+  if (message.kind === 'publish')
+    return Buffer.byteLength(message.data, message.encoding === 'text' ? 'utf8' : 'base64');
+  return 0;
 }

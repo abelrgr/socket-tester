@@ -1,0 +1,69 @@
+import AxeBuilder from '@axe-core/playwright';
+import type { Page } from '@playwright/test';
+import { type App, expect, rows, startTestServer, test } from './app.ts';
+
+/** Every screen, with a message chosen in the session. */
+async function visit(page: Page, app: App, look: (name: string) => Promise<void>) {
+  await startTestServer(page, app, 'Greenhouse sensors');
+  await expect(rows(page).nth(5)).toBeVisible();
+  await rows(page).nth(4).click();
+  await look('session');
+  await page.getByText('Topics', { exact: true }).click();
+  await look('topics');
+  for (const path of [
+    '/new',
+    '/test-servers',
+    '/token',
+    '/docs/api',
+    ...['general', 'connections', 'variables', 'data', 'access', 'shortcuts', 'about'].map(
+      (one) => `/new?settings=${one}`,
+    ),
+  ]) {
+    await page.goto(app.url + path);
+    await expect(page.getByRole('banner').or(page.getByRole('dialog')).first()).toBeVisible();
+    await look(path);
+  }
+}
+
+for (const theme of ['signal', 'grove', 'dusk']) {
+  for (const mode of ['light', 'dark']) {
+    test(`no accessibility problems in ${theme} ${mode}`, async ({ inside: page, app }) => {
+      test.setTimeout(60_000);
+      await page.evaluate(
+        ([theme, mode]) => {
+          const kept = JSON.parse(localStorage.getItem('socket-tester') ?? '{"version":1}');
+          localStorage.setItem(
+            'socket-tester',
+            JSON.stringify({ ...kept, state: { ...kept.state, theme, mode } }),
+          );
+        },
+        [theme, mode],
+      );
+      const found: string[] = [];
+      await visit(page, app, async (name) => {
+        const { violations } = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+          .analyze();
+        for (const one of violations) found.push(`${name}: ${one.id} ${one.nodes[0]?.html.slice(0, 140)}`);
+      });
+      expect(found).toEqual([]);
+    });
+  }
+}
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test('nothing goes past the edge', async ({ inside: page, app }) => {
+    const wide: string[] = [];
+    await visit(page, app, async (name) => {
+      const width = await page.evaluate(() => document.documentElement.scrollWidth);
+      if (width > 390) wide.push(`${name}: ${width}`);
+      const main = await page.evaluate(() => {
+        const box = document.querySelector('header + div, header ~ div:last-of-type');
+        return box ? box.scrollWidth - box.clientWidth : 0;
+      });
+      if (main > 0) wide.push(`${name}: the page scrolls ${main} px sideways`);
+    });
+    expect(wide).toEqual([]);
+  });
+});

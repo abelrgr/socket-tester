@@ -55,6 +55,8 @@ export function openSocketIo(config: SocketIoConfig, context: AdapterContext): A
         socket.send(Buffer.from(message.data, 'base64'));
       } else if (message.kind === 'text') {
         socket.send(message.data);
+      } else if (message.kind !== 'event') {
+        throw new EngineError('WRONG_KIND', 'Socket.IO sends events. It has no topics.');
       } else if (message.ack) {
         const start = performance.now();
         socket.emit(message.event, ...decodeArgs(message.args), (...reply: unknown[]) => {

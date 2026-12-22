@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { ConnectionConfig } from '@socket-tester/schema';
-import { Connection, DEFAULT_LIMITS, type EngineLimits } from './connection.ts';
+import { Connection, type ConnectionOptions, DEFAULT_LIMITS, type EngineLimits } from './connection.ts';
 import { EngineError } from './failure.ts';
 import type { NetworkPolicy } from './policy.ts';
 
@@ -42,7 +42,11 @@ export class Registry extends EventEmitter<Events> {
     return this.#entries.size;
   }
 
-  create(owner: string, config: ConnectionConfig): Connection {
+  create(
+    owner: string,
+    config: ConnectionConfig,
+    extra: Pick<ConnectionOptions, 'variables' | 'environment' | 'renew'> = {},
+  ): Connection {
     const { maxPerOwner, maxTotal, policy, limits } = this.#options;
     if (this.list(owner).length >= maxPerOwner) {
       throw new EngineError('TOO_MANY', `You already have ${maxPerOwner} connections. Close one first.`);
@@ -50,7 +54,11 @@ export class Registry extends EventEmitter<Events> {
     if (this.size >= maxTotal) {
       throw new EngineError('SERVER_FULL', 'This server has no room for more connections right now.');
     }
-    const connection = new Connection(randomUUID(), config, policy, limits ?? DEFAULT_LIMITS);
+    const connection = new Connection(randomUUID(), config, {
+      policy,
+      limits: limits ?? DEFAULT_LIMITS,
+      ...extra,
+    });
     this.#entries.set(connection.id, { owner, connection, watchers: 0, seenAt: Date.now() });
     this.emit('added', owner, connection);
     connection.open();

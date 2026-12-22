@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type ConnectionConfigInput, connectionConfigSchema } from '@socket-tester/schema';
 import { afterEach, vi } from 'vitest';
-import { Connection, type EngineLimits, type NetworkPolicy } from '../src/index.ts';
+import { Connection, type ConnectionOptions, type EngineLimits, type NetworkPolicy } from '../src/index.ts';
 
 const cleanups: (() => unknown)[] = [];
 export const cleanup = (run: () => unknown) => cleanups.push(run);
@@ -57,8 +57,10 @@ export function connect(
   config: ConnectionConfigInput,
   policy: NetworkPolicy = { allowPrivate: true },
   limits?: EngineLimits,
+  extra: Pick<ConnectionOptions, 'variables' | 'renew'> = {},
 ): Connection {
-  const connection = new Connection('test', connectionConfigSchema.parse(config), policy, limits);
+  const options = { policy, ...(limits && { limits }), ...extra };
+  const connection = new Connection('test', connectionConfigSchema.parse(config), options);
   cleanup(() => connection.dispose());
   connection.open();
   return connection;

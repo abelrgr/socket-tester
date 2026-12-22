@@ -1,24 +1,31 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
-import type { ConnectionConfigInput, Outgoing } from '@socket-tester/schema';
+import type { ConnectionConfigInput, Outgoing, Protocol } from '@socket-tester/schema';
 import { Server as Engine } from 'engine.io';
 import { Server as SocketIo } from 'socket.io';
-import { type WebSocket, WebSocketServer } from 'ws';
+import { createWebSocketStream, type WebSocket, WebSocketServer } from 'ws';
+import { BILLING_EXCHANGE, Billing } from './billing.ts';
 import { serveChat } from './chat.ts';
 import { serveEcho } from './echo.ts';
+import { serveEvents } from './events.ts';
+import { readingEverything, serveGreenhouse } from './greenhouse.ts';
 import { readOptions, type TestOptions } from './options.ts';
 import { serveOrders } from './orders.ts';
 
+export { readingEverything };
 export const TEST_PREFIX = '/test/';
+const EVENTS_PATH = `${TEST_PREFIX}events`;
 const CHAT_PATH = `${TEST_PREFIX}socket.io`;
 const MAX_PAYLOAD_BYTES = 10 * 1024 * 1024;
 
 export interface TestServerInfo {
   id: string;
   name: string;
-  protocol: 'websocket' | 'socketio';
+  protocol: Protocol;
   about: string;
+  /** False when it needs something that is not running. */
+  available: boolean;
   /** Ready to connect with. Add `rate` and `fault` to its address to change how it behaves. */
   config: ConnectionConfigInput;
   examples: Outgoing[];
@@ -28,14 +35,34 @@ export interface TestServersOptions {
   /** Has to be in the address, because these servers are reachable without the password. */
   key: string;
   maxClients: number;
+  /** RabbitMQ for the AMQP test. Empty when there is none. */
+  amqpUrl: string;
 }
 
 const HANDLERS: Record<string, (socket: WebSocket, options: TestOptions) => void> = {
   [`${TEST_PREFIX}orders`]: serveOrders,
   [`${TEST_PREFIX}echo`]: serveEcho,
+  [`${TEST_PREFIX}mqtt`]: (socket, options) => {
+    const stream = createWebSocketStream(socket);
+    stream.on('error', () => socket.terminate());
+    serveGreenhouse(stream, options).catch(() => socket.terminate());
+  },
 };
 
 const json = (body: object): Outgoing => ({ kind: 'text', data: JSON.stringify(body) });
+
+const publish = (message: Partial<Extract<Outgoing, { kind: 'publish' }>>): Outgoing => ({
+  kind: 'publish',
+  topic: '',
+  data: '',
+  encoding: 'text',
+  qos: 0,
+  retain: false,
+  exchange: '',
+  contentType: '',
+  properties: {},
+  ...message,
+});
 
 /** Servers with test data that live inside the app. They need no internet and no extra port. */
 export class TestServers {
@@ -43,14 +70,23 @@ export class TestServers {
   readonly #sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
   readonly #engine = new Engine({ maxHttpBufferSize: MAX_PAYLOAD_BYTES });
   readonly #chat = new SocketIo({ serveClient: false });
+  readonly #streams = new Set<ServerResponse>();
+  readonly #billing: Billing;
 
   constructor(options: TestServersOptions) {
     this.#options = options;
+    this.#billing = new Billing(options.amqpUrl);
     this.#chat.bind(this.#engine);
     serveChat(this.#chat);
   }
 
-  list(origin: string): TestServerInfo[] {
+  /** The broker of the AMQP test is ours, even on a server that blocks private networks. */
+  trusts(url: URL): boolean {
+    return this.#options.amqpUrl !== '' && url.host === new URL(this.#options.amqpUrl).host;
+  }
+
+  async list(origin: string): Promise<TestServerInfo[]> {
+    const { amqpUrl } = this.#options;
     const ws = origin.replace(/^http/, 'ws');
     const key = `key=${this.#options.key}`;
     return [
@@ -59,6 +95,7 @@ export class TestServers {
         name: 'Orders feed',
         protocol: 'websocket',
         about: 'Live orders, with one wrong message now and then',
+        available: true,
         config: { protocol: 'websocket', url: `${ws}${TEST_PREFIX}orders?${key}` },
         examples: [
           json({ type: 'subscribe', id: 's-1', channel: 'orders' }),
@@ -71,6 +108,7 @@ export class TestServers {
         name: 'Echo',
         protocol: 'websocket',
         about: 'Returns whatever you send, text or binary',
+        available: true,
         config: { protocol: 'websocket', url: `${ws}${TEST_PREFIX}echo?${key}` },
         examples: [
           { kind: 'text', data: 'hello' },
@@ -82,10 +120,56 @@ export class TestServers {
         name: 'Support chat',
         protocol: 'socketio',
         about: 'Typing events, messages and acknowledgements',
+        available: true,
         config: { protocol: 'socketio', url: `${origin}/?${key}`, path: CHAT_PATH },
         examples: [
           { kind: 'event', event: 'join', args: [{ room: 'support' }], ack: true },
           { kind: 'event', event: 'message', args: ['Hello'], ack: true },
+        ],
+      },
+      {
+        id: 'events',
+        name: 'Notifications',
+        protocol: 'sse',
+        about: 'Numbered events that continue after a cut',
+        available: true,
+        config: { protocol: 'sse', url: `${origin}${EVENTS_PATH}?${key}` },
+        examples: [],
+      },
+      {
+        id: 'greenhouse',
+        name: 'Greenhouse sensors',
+        protocol: 'mqtt',
+        about: 'A tree of topics with retained values and an alarm',
+        available: true,
+        config: {
+          protocol: 'mqtt',
+          url: `${ws}${TEST_PREFIX}mqtt?${key}`,
+          subscriptions: [{ topic: 'greenhouse/#', qos: 1 }],
+        },
+        examples: [
+          publish({ topic: 'greenhouse/south/fan/set', data: 'on', qos: 1 }),
+          publish({ topic: 'greenhouse/alarm', data: 'none', retain: true }),
+        ],
+      },
+      {
+        id: 'billing',
+        name: 'Billing queue',
+        protocol: 'amqp',
+        about: 'Invoices, some of them failed. It needs RabbitMQ',
+        available: amqpUrl !== '' && (await this.#billing.isReady()),
+        config: {
+          protocol: 'amqp',
+          url: amqpUrl || 'amqp://localhost',
+          consume: [{ exchange: BILLING_EXCHANGE, routingKey: 'invoice.#' }],
+        },
+        examples: [
+          publish({
+            exchange: BILLING_EXCHANGE,
+            topic: 'invoice.created',
+            data: '{"invoice":"F-1","total":20}',
+            contentType: 'application/json',
+          }),
         ],
       },
     ];
@@ -95,10 +179,16 @@ export class TestServers {
   handleRequest(request: IncomingMessage, response: ServerResponse): boolean {
     const url = parse(request);
     if (!url?.pathname.startsWith(TEST_PREFIX)) return false;
-    const isChat = isChatPath(url.pathname);
-    const status = !isChat ? 404 : !this.#hasKey(url) ? 401 : this.#isFull(url) ? 503 : 0;
-    if (status) response.writeHead(status).end();
-    else this.#engine.handleRequest(request as Parameters<Engine['handleRequest']>[0], response);
+    const isEvents = url.pathname === EVENTS_PATH;
+    const isKnown = isEvents || isChatPath(url.pathname);
+    const status = !isKnown ? 404 : !this.#hasKey(url) ? 401 : this.#isFull(url) ? 503 : 0;
+    if (status) {
+      response.writeHead(status).end();
+    } else if (isEvents) {
+      this.#streams.add(response);
+      response.on('close', () => this.#streams.delete(response));
+      serveEvents(request, response, readOptions(url.searchParams));
+    } else this.#engine.handleRequest(request as Parameters<Engine['handleRequest']>[0], response);
     return true;
   }
 
@@ -131,6 +221,8 @@ export class TestServers {
     for (const client of this.#sockets.clients) client.terminate();
     this.#sockets.close();
     this.#engine.close();
+    for (const stream of this.#streams) stream.destroy();
+    this.#billing.close();
   }
 
   #hasKey(url: URL): boolean {
@@ -141,7 +233,9 @@ export class TestServers {
   /** A client that is already in keeps polling and upgrading even when there is no more room. */
   #isFull(url: URL): boolean {
     if (url.searchParams.has('sid')) return false;
-    return this.#sockets.clients.size + this.#engine.clientsCount >= this.#options.maxClients;
+    return (
+      this.#sockets.clients.size + this.#engine.clientsCount + this.#streams.size >= this.#options.maxClients
+    );
   }
 }
 

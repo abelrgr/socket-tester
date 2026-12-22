@@ -1,0 +1,123 @@
+import type {
+  ConnectionConfigInput,
+  ConnectionSnapshot,
+  EnvironmentInput,
+  Outgoing,
+  Protocol,
+  SavedConnection,
+  SignInInput,
+  SignInReply,
+  Workspace,
+} from '@socket-tester/schema';
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export interface SessionInfo {
+  signedIn: boolean;
+  passwordRequired: boolean;
+  passwordFixed: boolean;
+  mode: 'local' | 'public';
+  version: string;
+}
+
+export interface TestServer {
+  id: string;
+  name: string;
+  protocol: Protocol;
+  about: string;
+  available: boolean;
+  config: ConnectionConfigInput;
+  examples: Outgoing[];
+}
+
+export interface BrowserInfo {
+  id: string;
+  name: string;
+  lastUsedAt: number;
+  current: boolean;
+}
+
+export interface KeyInfo {
+  id: string;
+  name: string;
+  createdAt: number;
+  lastUsedAt: number;
+}
+
+let onSignedOut = () => {};
+export const whenSignedOut = (run: () => void) => {
+  onSignedOut = run;
+};
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, {
+      method,
+      ...(body !== undefined && {
+        body: JSON.stringify(body),
+        headers: { 'content-type': 'application/json' },
+      }),
+    });
+  } catch {
+    throw new ApiError(0, 'OFFLINE', 'Socket Tester is not answering. Is it running?');
+  }
+  if (response.ok)
+    return (response.status === 204 || response.status === 202 ? undefined : await response.json()) as T;
+  const { error } = await response.json().catch(() => ({ error: null }));
+  if (error?.code === 'SIGN_IN') onSignedOut();
+  throw new ApiError(
+    response.status,
+    error?.code ?? 'UNKNOWN',
+    error?.message ?? 'Something went wrong on the server.',
+  );
+}
+
+const id = encodeURIComponent;
+
+export const api = {
+  session: () => call<SessionInfo>('GET', '/session'),
+  signIn: (password: string, remember: boolean) => call<unknown>('POST', '/session', { password, remember }),
+  signOut: () => call<void>('DELETE', '/session'),
+
+  testServers: () => call<TestServer[]>('GET', '/test-servers'),
+  open: (config: ConnectionConfigInput, environment: string | null) =>
+    call<ConnectionSnapshot>('POST', '/connections', { config, environment }),
+  reopen: (connection: string) => call<ConnectionSnapshot>('POST', `/connections/${id(connection)}/open`),
+  close: (connection: string) => call<ConnectionSnapshot>('POST', `/connections/${id(connection)}/close`),
+  remove: (connection: string) => call<void>('DELETE', `/connections/${id(connection)}`),
+  send: (connection: string, message: Outgoing) =>
+    call<void>('POST', `/connections/${id(connection)}/messages`, message),
+
+  workspace: () => call<Workspace>('GET', '/workspace'),
+  save: ({ id: file, ...input }: Omit<SavedConnection, 'id'> & { id?: string }) =>
+    file
+      ? call<{ id: string }>('PUT', `/saved/${id(file)}`, input)
+      : call<{ id: string }>('POST', '/saved', input),
+  removeSaved: (file: string) => call<void>('DELETE', `/saved/${id(file)}`),
+  saveEnvironment: (input: EnvironmentInput, environment?: string) =>
+    environment
+      ? call<{ id: string }>('PUT', `/environments/${id(environment)}`, input)
+      : call<{ id: string }>('POST', '/environments', input),
+  removeEnvironment: (environment: string) => call<void>('DELETE', `/environments/${id(environment)}`),
+  trySignIn: (input: SignInInput) => call<SignInReply>('POST', '/sign-ins/try', input),
+  saveSignIn: (input: SignInInput) => call<{ id: string }>('POST', '/sign-ins', input),
+  runSignIn: (signIn: string) => call<SignInReply>('POST', `/sign-ins/${id(signIn)}/run`),
+  removeSignIn: (signIn: string) => call<void>('DELETE', `/sign-ins/${id(signIn)}`),
+
+  browsers: () => call<BrowserInfo[]>('GET', '/access/browsers'),
+  signOutBrowser: (browser: string) => call<void>('DELETE', `/access/browsers/${id(browser)}`),
+  changePassword: (current: string, next: string) => call<void>('PUT', '/access/password', { current, next }),
+  keys: () => call<KeyInfo[]>('GET', '/access/keys'),
+  createKey: (name: string) => call<{ token: string; key: KeyInfo }>('POST', '/access/keys', { name }),
+  removeKey: (key: string) => call<void>('DELETE', `/access/keys/${id(key)}`),
+};

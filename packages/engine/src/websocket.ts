@@ -64,8 +64,8 @@ export function openWebSocket(config: WebSocketConfig, context: AdapterContext):
 
   return {
     send(message: Outgoing) {
-      if (message.kind === 'event') {
-        throw new EngineError('WRONG_KIND', 'WebSocket sends text or binary, not named events.');
+      if (message.kind !== 'text' && message.kind !== 'binary') {
+        throw new EngineError('WRONG_KIND', 'WebSocket sends text or binary, without names or topics.');
       }
       if (socket.bufferedAmount > MAX_QUEUED_BYTES) throw notReading();
       const data = message.kind === 'text' ? message.data : Buffer.from(message.data, 'base64');

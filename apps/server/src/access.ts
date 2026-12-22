@@ -19,6 +19,7 @@ const TOUCH_MS = 60_000;
 const SCRYPT: ScryptOptions = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 /** Each check uses 32 MB on purpose, so only a few run at the same time. */
 const MAX_PARALLEL_CHECKS = 4;
+const MAX_WAITING_CHECKS = 50;
 
 const browserSchema = z.object({
   id: z.string(),
@@ -63,6 +64,7 @@ export class Access extends EventEmitter<Events> {
   #file: AccessFile;
   #modified = 0;
   #checks = 0;
+  readonly #waiting: (() => void)[] = [];
 
   private constructor(path: string, file: AccessFile, options: { fixed: boolean; required: boolean }) {
     super();
@@ -107,13 +109,17 @@ export class Access extends EventEmitter<Events> {
     this.#refresh();
     const stored = this.#file.password;
     if (!stored) return false;
-    if (this.#checks >= MAX_PARALLEL_CHECKS) throw new BusyError();
+    if (this.#checks >= MAX_PARALLEL_CHECKS) {
+      if (this.#waiting.length >= MAX_WAITING_CHECKS) throw new BusyError();
+      await new Promise<void>((resolve) => this.#waiting.push(resolve));
+    }
     this.#checks++;
     try {
       const hash = await derive(password, Buffer.from(stored.salt, 'base64'));
       return timingSafeEqual(hash, Buffer.from(stored.hash, 'base64'));
     } finally {
       this.#checks--;
+      this.#waiting.shift()?.();
     }
   }
 

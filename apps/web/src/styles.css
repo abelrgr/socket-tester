@@ -1,0 +1,192 @@
+@import "tailwindcss";
+@import "@fontsource-variable/ibm-plex-sans";
+@import "@fontsource/ibm-plex-mono/latin-400.css";
+@import "@fontsource/ibm-plex-mono/latin-600.css";
+@import "@fontsource/ibm-plex-mono/latin-ext-400.css";
+
+/*
+ * Each theme gives both sides of every color, and `color-scheme` picks one. "System" needs no code: the browser
+ * follows the computer. Every pair was checked for contrast and for color blindness.
+ */
+:root,
+[data-theme="signal"] {
+  --page: light-dark(#f3f5f8, #12161c);
+  --panel: light-dark(#ffffff, #181d25);
+  --raised: light-dark(#e6ebf1, #212934);
+  --line: light-dark(#cfd7e0, #2d3743);
+  --ink: light-dark(#16202c, #e8ecf2);
+  --mute: light-dark(#526072, #9ba7b6);
+  --sent: light-dark(#9c5200, #f2a65a);
+  --received: light-dark(#0a6290, #63bdea);
+  --bad: light-dark(#b3261e, #ff8a80);
+  --on-sent: light-dark(#ffffff, #1b1206);
+  --sent-fill: light-dark(#9c5200, #c9772a);
+  --received-fill: light-dark(#0a6290, #2f95cc);
+  --on-received: light-dark(#ffffff, #0b1016);
+}
+[data-theme="grove"] {
+  --page: light-dark(#f2f5ef, #101613);
+  --panel: light-dark(#fdfefb, #161e1a);
+  --raised: light-dark(#e3eadf, #202b25);
+  --line: light-dark(#cad5c5, #2d3b33);
+  --ink: light-dark(#17211a, #e6eee8);
+  --mute: light-dark(#526155, #9aaba0);
+  --sent: light-dark(#5a48b8, #b7adff);
+  --received: light-dark(#1a6a3c, #6fce8f);
+  --bad: light-dark(#b3261e, #ff8f85);
+  --on-sent: light-dark(#ffffff, #15102e);
+  --sent-fill: light-dark(#6a58c8, #8271dc);
+  --received-fill: light-dark(#1f7a46, #2f9c5d);
+  --on-received: light-dark(#ffffff, #07120b);
+}
+[data-theme="dusk"] {
+  --page: light-dark(#f7f3f8, #17121c);
+  --panel: light-dark(#ffffff, #1f1826);
+  --raised: light-dark(#ede5f0, #2b2234);
+  --line: light-dark(#dacfdf, #3b3046);
+  --ink: light-dark(#251a2b, #f0eaf4);
+  --mute: light-dark(#675a6f, #ada0b8);
+  --sent: light-dark(#7c5800, #ecc558);
+  --received: light-dark(#7538b8, #c5a3f7);
+  --bad: light-dark(#b3261e, #ff8a80);
+  --on-sent: light-dark(#ffffff, #1e1602);
+  --sent-fill: light-dark(#8f6700, #a67c12);
+  --received-fill: light-dark(#7538b8, #9a6be0);
+  --on-received: light-dark(#ffffff, #120a1c);
+}
+:root {
+  color-scheme: light dark;
+}
+:root[data-mode="light"] {
+  color-scheme: light;
+}
+:root[data-mode="dark"] {
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-page: var(--page);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-mute: var(--mute);
+  --color-sent: var(--sent);
+  --color-received: var(--received);
+  --color-bad: var(--bad);
+  --color-on-sent: var(--on-sent);
+  --color-sent-fill: var(--sent-fill);
+  --color-received-fill: var(--received-fill);
+  --color-on-received: var(--on-received);
+  --color-transparent: transparent;
+  --color-black: #000;
+  --font-sans: "IBM Plex Sans Variable", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-lg: 18px;
+}
+
+@layer base {
+  html {
+    font-size: 16px;
+  }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font: 14px / 1.45 var(--font-sans);
+  }
+  button,
+  summary,
+  select {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+    opacity: 0.55;
+  }
+  :focus-visible {
+    outline: 2px solid var(--received);
+    outline-offset: 2px;
+  }
+  ::placeholder {
+    color: var(--mute);
+    opacity: 1;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      animation: none;
+      transition: none;
+    }
+  }
+}
+
+@utility field {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--page);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+@utility prose-docs {
+  font-size: 16px;
+  line-height: 1.6;
+  & h1 {
+    margin: 0 0 18px;
+    font-size: 30px;
+    line-height: 1.2;
+    font-weight: 600;
+    text-wrap: balance;
+  }
+  & h2 {
+    margin: 28px 0 10px;
+    font-size: 20px;
+    font-weight: 600;
+  }
+  & p {
+    margin: 0 0 16px;
+    max-width: 68ch;
+  }
+  & a {
+    color: var(--received);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  & code {
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+  }
+  & td code {
+    overflow-wrap: anywhere;
+  }
+  & pre {
+    min-width: 0;
+    margin: 0;
+    overflow-x: auto;
+    flex: 1;
+  }
+  & table {
+    width: 100%;
+    margin: 0 0 18px;
+    border-collapse: collapse;
+    font-size: 15px;
+  }
+  & th {
+    text-align: left;
+    font-weight: 500;
+    font-size: 13px;
+    color: var(--mute);
+  }
+  & th,
+  & td {
+    padding: 10px 20px 10px 0;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+  }
+}

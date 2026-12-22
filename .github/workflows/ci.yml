@@ -11,7 +11,13 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    services:
+      rabbitmq:
+        image: rabbitmq:4-alpine
+        ports: ["5672:5672"]
+    env:
+      TEST_AMQP_URL: amqp://guest:guest@127.0.0.1:5672
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -21,6 +27,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm run test:browser
 
   image:
     runs-on: ubuntu-latest

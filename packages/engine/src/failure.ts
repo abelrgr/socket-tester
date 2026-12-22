@@ -5,13 +5,20 @@ export class EngineError extends Error {
   readonly code: string;
   readonly step: StepName | undefined;
   readonly httpStatus: number | undefined;
+  /** The server did not accept who we are. New credentials may help. */
+  readonly unauthorized: boolean;
 
-  constructor(code: string, message: string, extra: { step?: StepName; httpStatus?: number } = {}) {
+  constructor(
+    code: string,
+    message: string,
+    extra: { step?: StepName; httpStatus?: number; unauthorized?: boolean } = {},
+  ) {
     super(message);
     this.name = 'EngineError';
     this.code = code;
     this.step = extra.step;
     this.httpStatus = extra.httpStatus;
+    this.unauthorized = extra.unauthorized ?? (extra.httpStatus === 401 || extra.httpStatus === 403);
   }
 
   toFailure(): Failure {
@@ -51,6 +58,7 @@ export function fromNetworkError(error: unknown, step?: StepName): EngineError {
 }
 
 const HTTP: Record<number, string> = {
+  204: 'The server says there is nothing more to send.',
   400: 'The server did not accept the request. Check the path and the options.',
   401: 'The server wants credentials.',
   403: 'The server refused these credentials or this origin.',
@@ -72,5 +80,6 @@ export function fromHttpStatus(status: number): EngineError {
 
 /** Trying again with the same settings would get the same answer. */
 export function isPermanent(error: EngineError): boolean {
-  return error.httpStatus !== undefined && [400, 401, 403, 404, 426].includes(error.httpStatus);
+  if (error.unauthorized || error.code === 'MISSING_VARIABLE') return true;
+  return error.httpStatus !== undefined && [204, 400, 404, 426].includes(error.httpStatus);
 }

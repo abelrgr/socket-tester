@@ -1,0 +1,17 @@
+diff --git a/lib/connect.js b/lib/connect.js
+index 00c88ecd1537c5ada0678086404f658fe365aac5..2b4f23b4a82bafd001a85d12e175fdf586baacd6 100644
+--- a/lib/connect.js
++++ b/lib/connect.js
+@@ -176,7 +176,11 @@ function connect(url, socketOptions, openCallback) {
+     });
+   }
+ 
+-  if (protocol === 'amqp:') {
++  if (sockopts.stream) {
++    // Socket Tester: use a connection that is already open and checked.
++    sock = socketOptions.stream;
++    process.nextTick(onConnect);
++  } else if (protocol === 'amqp:') {
+     sock = net.connect(sockopts, onConnect);
+   } else if (protocol === 'amqps:') {
+     sock = tls.connect(sockopts, onConnect);

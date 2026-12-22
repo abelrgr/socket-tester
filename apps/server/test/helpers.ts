@@ -66,8 +66,8 @@ export class Browser {
     return this.fetch('/api/session', 'POST', { password }, headers);
   }
 
-  async connect(config: object): Promise<ConnectionSnapshot> {
-    const { status, body } = await this.fetch('/api/connections', 'POST', config);
+  async connect(config: object, environment: string | null = null): Promise<ConnectionSnapshot> {
+    const { status, body } = await this.fetch('/api/connections', 'POST', { config, environment });
     if (status !== 201) throw new Error(JSON.stringify(body));
     return body;
   }

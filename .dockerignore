@@ -1,5 +1,7 @@
 **
 !apps
+!docs
+!patches
 !packages
 !package.json
 !pnpm-lock.yaml
@@ -8,3 +10,4 @@
 **/node_modules
 **/dist
 **/test
+**/e2e

@@ -38,28 +38,19 @@ pnpm dev
 
 `pnpm check` runs the linter, the types and the tests. The tests start real servers on free ports and need `openssl`.
 
-| Folder            | What it has                                                    |
-| ----------------- | -------------------------------------------------------------- |
-| `apps/server`     | Web server: password, limits, API and live updates             |
-| `packages/engine` | Connections: diagnosis, reconnecting, message log, round trips |
-| `packages/mock`   | Test servers with example data                                 |
-| `packages/schema` | Types and validation shared by all of them                     |
+| Folder            | What it has                                                                   |
+| ----------------- | ----------------------------------------------------------------------------- |
+| `apps/web`        | The interface                                                                 |
+| `apps/server`     | Web server: password, limits, saved connections, tokens, API and live updates |
+| `packages/engine` | Connections: diagnosis, reconnecting, message log, round trips                |
+| `packages/mock`   | Test servers with example data                                                |
+| `packages/schema` | Types and validation shared by all of them                                    |
+| `docs`            | Documentation. The app shows these same files                                 |
+| `patches`         | A small change to `amqplib`, to use a connection that was already checked     |
 
 ## API
 
-Sign in with `POST /api/session`, or create a key and send it as `Authorization: Bearer st_…`.
-
-| Request                                     | What it does                               |
-| ------------------------------------------- | ------------------------------------------ |
-| `GET /api/test-servers`                     | Test servers, ready to connect to          |
-| `POST /api/connections`                     | Opens a connection                         |
-| `GET /api/connections/:id`                  | State, steps of the diagnosis and counters |
-| `POST /api/connections/:id/messages`        | Sends a message                            |
-| `GET /api/connections/:id/messages?after=0` | Reads messages                             |
-| `POST /api/connections/:id/close`, `/open`  | Closes it, or opens it again               |
-| `WS /api/live`                              | Everything above, as it happens            |
-
-Add `rate=1..1000` and `fault=drop`, `slow` or `bad` to the address of a test server to change how it behaves.
+See [docs/api.md](docs/api.md).
 
 ## License
 

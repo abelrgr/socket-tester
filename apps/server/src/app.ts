@@ -1,7 +1,14 @@
+import { extname } from 'node:path';
 import type { HttpBindings } from '@hono/node-server';
 import { EngineError, type Registry } from '@socket-tester/engine';
 import type { TestServers } from '@socket-tester/mock';
-import { connectionConfigSchema, outgoingSchema } from '@socket-tester/schema';
+import {
+  connectionConfigSchema,
+  environmentSchema,
+  outgoingSchema,
+  savedConnectionSchema,
+  signInSchema,
+} from '@socket-tester/schema';
 import { type Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { setCookie } from 'hono/cookie';
@@ -13,6 +20,8 @@ import { type Access, BusyError, MIN_PASSWORD_LENGTH, REMEMBER_MS } from './acce
 import { Attempts } from './attempts.ts';
 import type { Env } from './env.ts';
 import { COOKIE, type Doorman, type Identity } from './identity.ts';
+import type { WebFile } from './web.ts';
+import type { Workspaces } from './workspace.ts';
 
 export const VERSION = '2.0.0';
 /** Room for the biggest message once it is written as base64 inside JSON. */
@@ -25,6 +34,10 @@ const STATUS: Record<string, ContentfulStatusCode> = {
   TOO_MANY: 429,
   SERVER_FULL: 503,
   NOT_READING: 503,
+  BAD_TOPIC: 400,
+  SECRET: 409,
+  MISSING_VARIABLE: 409,
+  LAST_ONE: 409,
 };
 
 export interface AppContext {
@@ -33,6 +46,9 @@ export interface AppContext {
   doorman: Doorman;
   registry: Registry;
   testServers: TestServers;
+  workspaces: Workspaces;
+  /** The interface, or null when it is not built. */
+  web: Map<string, WebFile> | null;
   /** Address of this same server, seen from the inside. */
   origin: () => string;
 }
@@ -40,9 +56,13 @@ export interface AppContext {
 type HonoEnv = { Bindings: HttpBindings; Variables: { identity: Identity } };
 
 const password = z.string().min(MIN_PASSWORD_LENGTH).max(1_000);
-const signInSchema = z.object({ password: z.string().max(1_000), remember: z.boolean().default(false) });
+const passwordSchema = z.object({ password: z.string().max(1_000), remember: z.boolean().default(false) });
 const changeSchema = z.object({ current: z.string().max(1_000), next: password });
 const keySchema = z.object({ name: z.string().trim().min(1).max(100) });
+const openSchema = z.object({
+  config: connectionConfigSchema,
+  environment: z.string().nullable().default(null),
+});
 const rangeSchema = z.object({
   after: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(1).max(1_000).default(200),
@@ -65,12 +85,30 @@ export function createApp({
   doorman,
   registry,
   testServers,
+  workspaces,
+  web,
   origin,
 }: AppContext): Hono<HonoEnv> {
   const app = new Hono<HonoEnv>();
   const attempts = new Attempts();
 
-  app.use(secureHeaders({ xFrameOptions: 'DENY', referrerPolicy: 'no-referrer' }));
+  app.use(
+    secureHeaders({
+      xFrameOptions: 'DENY',
+      referrerPolicy: 'no-referrer',
+      // Only our own files run here, so a message that looks like HTML can never become a script.
+      contentSecurityPolicy: {
+        defaultSrc: ["'self'"],
+        // The message editor writes its styles from JavaScript.
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:'],
+        objectSrc: ["'none'"],
+        baseUri: ["'none'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],
+      },
+    }),
+  );
   app.onError((error, c) => {
     if (error instanceof EngineError) return fail(c, STATUS[error.code] ?? 502, error.code, error.message);
     if (error instanceof BusyError) return fail(c, 503, 'BUSY', 'Too many people are signing in. Try again.');
@@ -81,9 +119,6 @@ export function createApp({
   });
   app.notFound((c) => fail(c, 404, 'NOT_FOUND', 'There is nothing at this address.'));
 
-  app.get('/', (c) =>
-    c.text(`Socket Tester ${VERSION} is running. The screen arrives with phase 2; the API is at /api.\n`),
-  );
   app.get('/api/health', (c) => c.json({ status: 'ok', version: VERSION }));
 
   app.use('/api/*', async (c, next) => {
@@ -134,7 +169,7 @@ export function createApp({
 
   app.post('/api/session', async (c) => {
     if (!access.required) return fail(c, 409, 'NO_PASSWORD', 'This server has no password.');
-    const input = await readJson(c, signInSchema);
+    const input = await readJson(c, passwordSchema);
     const problem = await checkPassword(c, input.password);
     if (problem) return problem;
     const { token, browser } = access.signIn(
@@ -198,7 +233,46 @@ export function createApp({
       : fail(c, 404, 'NOT_FOUND', 'There is no such key.'),
   );
 
-  app.get('/api/test-servers', (c) => c.json(testServers.list(origin())));
+  app.get('/api/test-servers', async (c) => c.json(await testServers.list(origin())));
+
+  const workspaceOf = (c: Context<HonoEnv>) => workspaces.for(c.get('identity').owner);
+  app.get('/api/workspace', (c) => c.json(workspaceOf(c).view()));
+  app.post('/api/saved', async (c) => {
+    const id = workspaceOf(c).saveConnection(await readJson(c, savedConnectionSchema));
+    return c.json({ id }, 201);
+  });
+  app.put('/api/saved/:id', async (c) => {
+    const id = workspaceOf(c).saveConnection(await readJson(c, savedConnectionSchema), c.req.param('id'));
+    return c.json({ id });
+  });
+  app.delete('/api/saved/:id', (c) => {
+    workspaceOf(c).removeConnection(c.req.param('id'));
+    return c.body(null, 204);
+  });
+  app.post('/api/environments', async (c) => {
+    const id = workspaceOf(c).saveEnvironment(await readJson(c, environmentSchema));
+    return c.json({ id }, 201);
+  });
+  app.put('/api/environments/:id', async (c) => {
+    const id = workspaceOf(c).saveEnvironment(await readJson(c, environmentSchema), c.req.param('id'));
+    return c.json({ id });
+  });
+  app.delete('/api/environments/:id', (c) => {
+    workspaceOf(c).removeEnvironment(c.req.param('id'));
+    return c.body(null, 204);
+  });
+  app.post('/api/sign-ins/try', async (c) =>
+    c.json(await workspaceOf(c).trySignIn(await readJson(c, signInSchema))),
+  );
+  app.post('/api/sign-ins', async (c) => {
+    const id = await workspaceOf(c).saveSignIn(await readJson(c, signInSchema));
+    return c.json({ id }, 201);
+  });
+  app.post('/api/sign-ins/:id/run', async (c) => c.json(await workspaceOf(c).runSignIn(c.req.param('id'))));
+  app.delete('/api/sign-ins/:id', (c) => {
+    workspaceOf(c).removeSignIn(c.req.param('id'));
+    return c.body(null, 204);
+  });
 
   const find = (c: Context<HonoEnv>) => {
     const connection = registry.get(c.get('identity').owner, c.req.param('id') ?? '');
@@ -209,8 +283,16 @@ export function createApp({
     c.json(registry.list(c.get('identity').owner).map((connection) => connection.snapshot())),
   );
   app.post('/api/connections', async (c) => {
-    const config = await readJson(c, connectionConfigSchema);
-    return c.json(registry.create(c.get('identity').owner, config).snapshot(), 201);
+    const { config, environment } = await readJson(c, openSchema);
+    const { owner } = c.get('identity');
+    const workspace = workspaces.for(owner);
+    if (environment) workspace.environmentName(environment);
+    const connection = registry.create(owner, config, {
+      environment,
+      variables: workspace.variables(environment),
+      renew: () => workspace.renewFor(config, environment),
+    });
+    return c.json(connection.snapshot(), 201);
   });
   app.get('/api/connections/:id', (c) => c.json(find(c).snapshot()));
   app.delete('/api/connections/:id', (c) => {
@@ -241,6 +323,17 @@ export function createApp({
     const connection = find(c);
     connection.open();
     return c.json(connection.snapshot());
+  });
+
+  app.get('*', (c) => {
+    if (c.req.path.startsWith('/api/')) return c.notFound();
+    if (!web) return c.text(`Socket Tester ${VERSION} is running, but its interface is not built.\n`, 503);
+    // The interface has its own pages, and all of them start from the same file.
+    const file = web.get(c.req.path) ?? (extname(c.req.path) === '' ? web.get('/index.html') : undefined);
+    if (!file) return c.notFound();
+    c.header('Content-Type', file.type);
+    c.header('Cache-Control', file.isFixed ? 'public, max-age=31536000, immutable' : 'no-cache');
+    return c.body(file.body);
   });
 
   return app;

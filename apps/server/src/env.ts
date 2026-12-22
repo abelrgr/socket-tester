@@ -10,6 +10,8 @@ const envSchema = z.object({
   HOST: z.string().default('127.0.0.1'),
   PORT: z.coerce.number().int().min(0).max(65_535).default(3000),
   DATA_DIR: z.string().default('./data'),
+  /** The built interface. Found by itself when it is in the usual place. */
+  WEB_DIR: z.string().default(''),
   /** Empty: one is made on the first start. "off": no password. */
   SOCKET_TESTER_PASSWORD: z.string().default(''),
   /** "public" blocks private networks and lowers the limits. */
@@ -20,6 +22,8 @@ const envSchema = z.object({
   TRUST_PROXY: flag,
   /** What `localhost` means for the connections. Docker sets it to the host machine. */
   LOCALHOST_ALIAS: z.string().default(''),
+  /** RabbitMQ for the AMQP test server. Compose sets it when you start the brokers. */
+  AMQP_TEST_URL: z.union([z.literal(''), z.url({ protocol: /^amqps?$/ })]).default(''),
   MAX_CONNECTIONS_PER_BROWSER: count(20),
   MAX_CONNECTIONS: count(500),
   IDLE_MINUTES: z.coerce.number().int().min(1).optional(),

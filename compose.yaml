@@ -16,6 +16,8 @@ services:
       TRUST_PROXY: ${TRUST_PROXY:-}
       # So that `localhost` in a connection means your computer and not the container.
       LOCALHOST_ALIAS: ${LOCALHOST_ALIAS-host.docker.internal}
+      # Only for the AMQP test server. Without RabbitMQ the app works the same and says it is not running.
+      AMQP_TEST_URL: ${AMQP_TEST_URL-amqp://socket-tester:socket-tester@rabbitmq:5672}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
@@ -24,6 +26,16 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+
+  # Optional: docker compose --profile brokers up -d
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    profiles: [brokers]
+    restart: unless-stopped
+    environment:
+      # Only the app can reach it, because it has no ports open to the outside.
+      RABBITMQ_DEFAULT_USER: socket-tester
+      RABBITMQ_DEFAULT_PASS: socket-tester
 
 volumes:
   data:
