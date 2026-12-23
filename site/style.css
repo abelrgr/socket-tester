@@ -208,6 +208,19 @@ main:focus {
   background: #ffbd78;
   color: #1b1206;
 }
+.button.second {
+  border: 1.5px solid #fff;
+  background: transparent;
+  color: #fff;
+}
+.button.second:hover {
+  background: rgb(255 255 255 / 0.14);
+}
+.pitch .note {
+  max-width: 470px;
+  margin-top: 16px;
+  color: inherit;
+}
 .try {
   flex: 1 1 500px;
   min-width: 0;

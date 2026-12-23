@@ -111,6 +111,8 @@ test('its links to the project exist', async ({ page, site }) => {
     await expect(page.locator(link), link).toHaveCount(1);
   }
   const readme = await readFile(`${ROOT}README.md`, 'utf8');
+  const online = await page.getByRole('link', { name: 'Try it online' }).getAttribute('href');
+  expect(readme).toContain(`(${online})`);
   const install = (await page.locator('#commands').innerText()).split('\n');
   for (const command of install) expect(readme).toContain(command);
   for (const image of readme.matchAll(/\]\((site\/[^)]+)\)/g)) {
