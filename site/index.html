@@ -29,6 +29,7 @@
           <a href="#bad-day">Bad days</a>
           <a href="#between">Your app</a>
           <a href="#protocols">Protocols</a>
+          <a href="#compare">Compare</a>
           <a href="#install">Install</a>
           <a href="https://github.com/abelrgr/socket-tester">Source code</a>
         </nav>
@@ -172,6 +173,44 @@
           </table>
         </section>
         <p class="note">Socket.IO between your app and its server works with its websocket transport.</p>
+      </section>
+
+      <section class="wrap band after" id="compare">
+        <h2>Next to the tools you may know</h2>
+        <p class="lead">
+          For REST and GraphQL, or to work as a team in the cloud, any of the last three is a better choice. For a connection that
+          stays open, this is what each one does.
+        </p>
+        <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls on a phone, so the keyboard has to reach it -->
+        <section class="table compare" tabindex="0" aria-label="Socket Tester next to other tools">
+          <table>
+            <thead>
+              <tr><td></td><th scope="col">Socket Tester</th><th scope="col">WebSocket King</th><th scope="col">Hoppscotch</th><th scope="col">Postman</th><th scope="col">Insomnia</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Connects to</th><td class="yes">WebSocket, Socket.IO, SSE, MQTT and AMQP</td><td>WebSocket</td><td>WebSocket, Socket.IO, SSE and MQTT</td><td>WebSocket, Socket.IO, SSE and MQTT</td><td>WebSocket, Socket.IO and SSE</td></tr>
+              <tr><th scope="row">Why it does not connect</th><td class="yes">Step by step, and what to do</td><td><span aria-hidden="true">—</span><span class="only-read">Not in its documentation</span></td><td><span aria-hidden="true">—</span><span class="only-read">Not in its documentation</span></td><td>With its console</td><td><span aria-hidden="true">—</span><span class="only-read">Not in its documentation</span></td></tr>
+              <tr><th scope="row">What changed between two messages</th><td class="yes">It marks it</td><td><span aria-hidden="true">—</span><span class="only-read">Not in its documentation</span></td><td><span aria-hidden="true">—</span><span class="only-read">Not in its documentation</span></td><td><span aria-hidden="true">—</span><span class="only-read">Not in its documentation</span></td><td><span aria-hidden="true">—</span><span class="only-read">Not in its documentation</span></td></tr>
+              <tr><th scope="row">Tests of the messages, in your CI</th><td class="yes">Yes</td><td><span aria-hidden="true">—</span><span class="only-read">Not in its documentation</span></td><td><span aria-hidden="true">—</span><span class="only-read">Not in its documentation</span></td><td>Not for WebSocket</td><td>Not for WebSocket</td></tr>
+              <tr><th scope="row">Between your app and its server</th><td class="yes">It shows, stops and changes messages</td><td><span aria-hidden="true">—</span><span class="only-read">Not in its documentation</span></td><td><span aria-hidden="true">—</span><span class="only-read">Not in its documentation</span></td><td>For HTTP</td><td><span aria-hidden="true">—</span><span class="only-read">Not in its documentation</span></td></tr>
+              <tr><th scope="row">Mock server</th><td class="yes">For WebSocket</td><td><span aria-hidden="true">—</span><span class="only-read">Not in its documentation</span></td><td>For HTTP</td><td>For HTTP</td><td>For HTTP</td></tr>
+              <tr><th scope="row">Load test</th><td class="yes">Up to 2,000 clients that stay connected</td><td><span aria-hidden="true">—</span><span class="only-read">Not in its documentation</span></td><td><span aria-hidden="true">—</span><span class="only-read">Not in its documentation</span></td><td>For HTTP</td><td><span aria-hidden="true">—</span><span class="only-read">Not in its documentation</span></td></tr>
+              <tr><th scope="row">Works without an account</th><td class="yes">Yes</td><td class="yes">Yes</td><td class="yes">Yes</td><td class="yes">Yes, the desktop app</td><td class="yes">Yes, on one computer</td></tr>
+              <tr><th scope="row">REST and GraphQL</th><td>No</td><td><span aria-hidden="true">—</span><span class="only-read">Not in its documentation</span></td><td class="yes">Yes</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+              <tr><th scope="row">Nothing to install</th><td>No, it needs Docker</td><td class="yes">Yes, in the browser</td><td class="yes">Yes, in the browser</td><td class="yes">Yes, in the browser</td><td>No, it is an app</td></tr>
+              <tr><th scope="row">Teams in the cloud</th><td>No, but its files go in Git</td><td><span aria-hidden="true">—</span><span class="only-read">Not in its documentation</span></td><td>Yes, but not for realtime</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+              <tr><th scope="row">Price</th><td class="yes">Free, MIT license</td><td>Free</td><td>Free, or a paid plan</td><td>Free, or a paid plan</td><td>Free, or a paid plan</td></tr>
+            </tbody>
+          </table>
+        </section>
+        <p class="note">
+          From <a href="https://websocketking.com/">WebSocket King</a> and the documentation of
+          <a href="https://docs.hoppscotch.io/documentation/protocols/realtime">Hoppscotch</a>,
+          <a href="https://learning.postman.com/docs/use/send-requests/protocols/protocols">Postman</a> and
+          <a href="https://developer.konghq.com/insomnia/requests/">Insomnia</a>, December 2026. A dash means that we did not find it
+          there. Socket Tester is not related to any of them. Is something wrong or old?
+          <a href="https://github.com/abelrgr/socket-tester/issues">Tell us</a>.
+        </p>
       </section>
 
       <section class="blue band" id="install">

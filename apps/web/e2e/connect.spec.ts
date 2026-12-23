@@ -181,11 +181,14 @@ test('the AMQP test explains how to get a server, and says why one does not work
 });
 
 test('the AMQP test works with a server of your own', async ({ inside: page, app }) => {
-  const own = process.env.TEST_AMQP_URL ?? '';
-  test.skip(own === '', 'It needs a real RabbitMQ in TEST_AMQP_URL');
+  const own = URL.parse(process.env.TEST_AMQP_URL ?? '');
+  test.skip(own === null, 'It needs a real RabbitMQ in TEST_AMQP_URL');
+  if (!own) return;
+  own.username ||= 'guest';
+  own.password ||= 'guest';
   await page.goto(`${app.url}/test-servers`);
   await page.getByText('Billing queue', { exact: true }).click();
-  await page.getByLabel('Address of your AMQP server').fill(own.replace('amqp://', 'amqp://guest:guest@'));
+  await page.getByLabel('Address of your AMQP server').fill(own.href);
   await page.getByRole('button', { name: 'Start and connect' }).click();
   await expect(rows(page).filter({ hasText: 'invoice.created' }).first()).toBeVisible({ timeout: 10_000 });
   // The user and the password are not part of the address on the screen.

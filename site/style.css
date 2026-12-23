@@ -486,6 +486,7 @@ pre u {
   border-radius: 12px;
 }
 .table {
+  position: relative;
   margin-top: 36px;
   overflow-x: auto;
 }
@@ -520,6 +521,55 @@ tbody .no {
   margin-top: 18px;
   color: var(--soft);
   font-size: 16px;
+}
+
+.after {
+  padding-top: 0;
+}
+.after .lead {
+  margin-top: 18px;
+}
+.compare table {
+  min-width: 1060px;
+  font-size: 16px;
+}
+.compare td,
+.compare th {
+  width: 16%;
+  padding: 14px 14px;
+  vertical-align: top;
+}
+.compare th:first-child {
+  width: 20%;
+  padding-left: 0;
+}
+.compare tr > :first-child {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  background: #fff;
+}
+.compare td {
+  background: none;
+  color: var(--soft);
+}
+.compare .yes {
+  position: relative;
+  padding-left: 38px;
+  background: var(--tint);
+  color: var(--ink);
+  font-weight: 600;
+}
+.compare .yes::before {
+  position: absolute;
+  top: 19px;
+  left: 14px;
+  width: 13px;
+  height: 7px;
+  transform: rotate(-45deg);
+  border: solid var(--blue);
+  border-width: 0 0 2.5px 2.5px;
+  content: "";
 }
 
 #install .split {
@@ -587,6 +637,15 @@ footer > * {
   }
   .faults .pause {
     margin-left: 0;
+  }
+  .compare table {
+    min-width: 920px;
+  }
+  .compare th:first-child {
+    width: 132px;
+    min-width: 132px;
+    padding-right: 10px;
+    font-size: 15px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
