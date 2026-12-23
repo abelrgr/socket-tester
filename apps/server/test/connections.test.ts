@@ -214,6 +214,33 @@ describe('test servers', () => {
     await until(async () => (await browser.fetch(`/api/connections/${id}`)).body.stats.received >= 2);
   });
 
+  it('billing: explains why the server of a person does not work', async () => {
+    const { origin } = await start();
+    const browser = await signedIn(origin);
+    const ask = (address: string) => browser.fetch('/api/test-servers/billing', 'POST', { address });
+    expect((await ask('https://example.com')).status).toBe(400);
+    const closed = await ask('amqp://localhost:1');
+    expect(closed).toMatchObject({ status: 502, body: { error: { code: 'ECONNREFUSED' } } });
+    expect((await new Browser(origin).fetch('/api/test-servers/billing', 'POST', {})).status).toBe(401);
+
+    // A server open to everyone is not a door to its own network.
+    const open = await start({ SOCKET_TESTER_MODE: 'public' });
+    const inside = await (await signedIn(open.origin)).fetch('/api/test-servers/billing', 'POST', {
+      address: 'amqp://localhost:5672',
+    });
+    expect(inside.body.error.code).toBe('PRIVATE_NETWORK');
+  });
+
+  it.skipIf(!process.env.TEST_AMQP_URL)('billing: works with the server of a person', async () => {
+    const address = process.env.TEST_AMQP_URL ?? '';
+    const { origin } = await start();
+    const browser = await signedIn(origin);
+    expect((await browser.fetch('/api/test-servers/billing', 'POST', { address })).status).toBe(204);
+    const { config } = await testServer(browser, 'billing');
+    const { id } = await browser.connect({ ...config, url: address });
+    await until(async () => (await browser.fetch(`/api/connections/${id}`)).body.stats.received >= 2);
+  });
+
   it('can drop the connection, and the session comes back', async () => {
     const { origin } = await start();
     const browser = await signedIn(origin);
@@ -225,6 +252,27 @@ describe('test servers', () => {
         reconnect: { baseDelayMs: 20, maxDelayMs: 20 },
       });
       await until(async () => (await browser.fetch(`/api/connections/${id}`)).body.stats.reconnects >= 2);
+    }
+  });
+
+  it('every server can have several problems at once', async () => {
+    const { origin } = await start();
+    const browser = await signedIn(origin);
+    for (const name of ['orders', 'chat', 'events', 'greenhouse']) {
+      const { config, examples } = await testServer(browser, name);
+      const { id } = await browser.connect({
+        ...config,
+        url: `${config.url}&rate=100&fault=repeat,drop&dropAfterMs=400`,
+        reconnect: { baseDelayMs: 20, maxDelayMs: 20 },
+        ...(['orders', 'chat'].includes(name) && { onOpen: [examples[0]] }),
+      });
+      await until(async () => (await browser.fetch(`/api/connections/${id}`)).body.stats.reconnects >= 1);
+      const { body } = await browser.fetch(`/api/connections/${id}/messages`);
+      const data = body.messages
+        .filter((one: { direction: string }) => one.direction === 'in')
+        .map((one: { topic?: string; data: string }) => `${one.topic} ${one.data}`);
+      const repeated = data.some((one: string, at: number) => at > 0 && one === data[at - 1]);
+      expect(repeated, name).toBe(true);
     }
   });
 

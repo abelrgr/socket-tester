@@ -1,7 +1,16 @@
-import { type ConnectionConfig, connectionConfigSchema, type MessageRecord } from '@socket-tester/schema';
+import {
+  type ConnectionConfig,
+  connectionConfigSchema,
+  type Exchange,
+  exchangeSchema,
+  type MessageRecord,
+} from '@socket-tester/schema';
 import { z } from 'zod';
 
-/** First line of the file. The others are the messages, one per line, so it can grow while it is written. */
+/**
+ * First line of the file. The others are the messages, one per line, so it can grow while it is written. Between them
+ * there can be lines with the chat with the AI.
+ */
 const headerSchema = z.object({
   socketTester: z.literal(1),
   name: z.string().max(200),
@@ -38,6 +47,16 @@ export function readHeader(line: string): RecordingHeader | null {
 export function readMessage(line: string): MessageRecord | null {
   const result = messageSchema.safeParse(parse(line));
   return result.success ? (result.data as MessageRecord) : null;
+}
+
+const CHAT = '{"chat":';
+export const chatLine = (exchange: Exchange) => `${CHAT}${JSON.stringify(exchange)}}\n`;
+
+export function readChat(line: string): Exchange | null {
+  // Most lines are messages, and reading them twice would make a long recording slower.
+  if (!line.startsWith(CHAT)) return null;
+  const result = z.object({ chat: exchangeSchema }).safeParse(parse(line));
+  return result.success ? result.data.chat : null;
 }
 
 function parse(line: string): unknown {

@@ -154,7 +154,6 @@ export const es: Record<string, string> = {
   Name: 'Nombre',
   'Name of a new key': 'Nombre de una clave nueva',
   Namespace: 'Espacio de nombres',
-  'Needs RabbitMQ': 'Necesita RabbitMQ',
   Never: 'Nunca',
   'New connection': 'Nueva conexión',
   'New environment': 'Entorno nuevo',
@@ -202,6 +201,15 @@ export const es: Record<string, string> = {
   Pretty: 'Formateado',
   'Private networks': 'Redes privadas',
   'Problems to simulate': 'Problemas a simular',
+  'Choose none, one or several at the same time.': 'Elige ninguno, uno o varios a la vez.',
+  'Silences of 10 s': 'Silencios de 10 s',
+  'Repeated messages': 'Mensajes repetidos',
+  'the connection is cut without a goodbye.': 'la conexión se corta sin despedirse.',
+  'each reply takes 2 s more.': 'cada respuesta tarda 2 s más.',
+  'one of every 20 messages comes cut in half or with a wrong value.':
+    'uno de cada 20 mensajes llega cortado por la mitad o con un valor erróneo.',
+  'every 20 s it stays connected, but nothing arrives.': 'cada 20 s sigue conectado, pero no llega nada.',
+  'one of every 10 messages arrives twice.': 'uno de cada 10 mensajes llega dos veces.',
   Protocol: 'Protocolo',
   'Quality of service': 'Calidad de servicio',
   Queue: 'Cola',
@@ -306,8 +314,31 @@ export const es: Record<string, string> = {
   'They run inside Socket Tester, so they work offline and never touch a real system.':
     'Se ejecutan dentro de Socket Tester, así que funcionan sin internet y nunca tocan un sistema real.',
   'This browser': 'Este navegador',
-  'This one needs RabbitMQ. It is optional, so it is not running yet. Start it with this command:':
-    'Este necesita RabbitMQ. Es opcional, así que todavía no está en marcha. Arráncalo con este comando:',
+  'With your own server': 'Con tu servidor',
+  'This test sends invoices through an AMQP server of your own, such as RabbitMQ. If you do not have one, you can get it below.':
+    'Esta prueba envía facturas a través de un servidor AMQP tuyo, como RabbitMQ. Si no tienes uno, abajo ves cómo conseguirlo.',
+  'Address of your AMQP server': 'Dirección de tu servidor AMQP',
+  'It is kept only in this tab.': 'Se guarda solo en esta pestaña.',
+  'Write an address that starts with amqp:// or amqps://':
+    'Escribe una dirección que empiece por amqp:// o amqps://',
+  'Free on the internet, without installing anything': 'Gratis en internet, sin instalar nada',
+  'Make an account at': 'Crea una cuenta en',
+  'It does not ask for a card.': 'No pide tarjeta.',
+  'Create an instance with the free plan, Little Lemur.':
+    'Crea una instancia con el plan gratuito, Little Lemur.',
+  'Open the instance, copy its AMQP URL and paste it above.':
+    'Abre la instancia, copia su AMQP URL y pégala arriba.',
+  'On your computer': 'En tu equipo',
+  Install: 'Instala',
+  'and open it.': 'y ábrelo.',
+  'Run this in a terminal, and wait half a minute:': 'Ejecuta esto en una terminal y espera medio minuto:',
+  'Use this address:': 'Usa esta dirección:',
+  'Write it above': 'Escribirla arriba',
+  'It works when Socket Tester runs on that same computer.':
+    'Funciona si Socket Tester está en ese mismo equipo.',
+  'Other ways and problems': 'Otras formas y problemas',
+  'Too many people are using this test. Try again later.':
+    'Hay demasiadas personas usando esta prueba. Inténtalo más tarde.',
   'This one only renews the token. Most servers refuse it on a connection.':
     'Este solo renueva el token. La mayoría de los servidores lo rechaza en una conexión.',
   'This server has no password, so anyone who reaches it can use it. To add one, set SOCKET_TESTER_PASSWORD and start it again.':
@@ -322,7 +353,6 @@ export const es: Record<string, string> = {
   Topics: 'Temas',
   'Traffic can be read on the network': 'El tráfico se puede leer en la red',
   'Try again': 'Intentar de nuevo',
-  'Checking…': 'Comprobando…',
   'Loading the test servers…': 'Cargando los servidores de prueba…',
   'Try it now': 'Probar ahora',
   'Try it, and the reply appears here so you can choose the token.':
@@ -538,7 +568,7 @@ export const es: Record<string, string> = {
     'Un árbol de temas con valores retenidos y una alarma',
   'AMQP publishes to an exchange or a queue. Choose one.':
     'AMQP publica en un exchange o una cola. Elige uno.',
-  'Invoices, some of them failed. It needs RabbitMQ': 'Facturas, algunas fallidas. Necesita RabbitMQ',
+  'Invoices, some of them failed': 'Facturas, algunas fallidas',
   'Live orders, with one wrong message now and then':
     'Pedidos en vivo, con algún mensaje erróneo de vez en cuando',
   'MQTT publishes to a topic. Choose one.': 'MQTT publica en un tema. Elige uno.',
@@ -788,8 +818,8 @@ export const es: Record<string, string> = {
   'Your {company} API key': 'Tu clave de API de {company}',
   'Checking the key…': 'Comprobando la clave…',
   'Get a key': 'Conseguir una clave',
-  'It goes from this tab straight to {company} and never reaches this server. Closing or reloading the tab forgets it. Usage is billed to your {company} account.':
-    'Va de esta pestaña directa a {company} y nunca llega a este servidor. Al cerrar o recargar la pestaña se olvida. El uso se cobra en tu cuenta de {company}.',
+  'It goes from this tab straight to {company} and never reaches this server. Closing the tab or signing out forgets it. Usage is billed to your {company} account.':
+    'Va de esta pestaña directa a {company} y nunca llega a este servidor. Al cerrar la pestaña o la sesión se olvida. El uso se cobra en tu cuenta de {company}.',
   'Only in this tab. {n} tokens used.': 'Solo en esta pestaña. {n} tokens usados.',
   '{company} did not share its list of models. Type the name of one.':
     '{company} no ha dado su lista de modelos. Escribe el nombre de uno.',
@@ -801,6 +831,14 @@ export const es: Record<string, string> = {
   Conversation: 'Conversación',
   'Ask something, or start with one of the buttons below.':
     'Pregunta algo o empieza con uno de los botones de abajo.',
+  'Ask again': 'Preguntar otra vez',
+  'Set up AI to go on': 'Configura la IA para seguir',
+  'This chat is saved with the recording.': 'Este chat se guarda con la grabación.',
+  'Session and chat saved.': 'Sesión y chat guardados.',
+  'Open the recording': 'Abrir la grabación',
+  'Save the session with this chat': 'Guardar la sesión con este chat',
+  'The last answer could not be saved in the recording.':
+    'La última respuesta no se pudo guardar en la grabación.',
   'Explain error': 'Explicar error',
   'Write test': 'Escribir prueba',
   'Build mock': 'Hacer simulado',
@@ -834,8 +872,14 @@ export const es: Record<string, string> = {
   'The provider has a problem right now. Try again in a while.':
     'El proveedor tiene un problema ahora mismo. Prueba dentro de un rato.',
   'The provider did not accept the question.': 'El proveedor no aceptó la pregunta.',
-  'Could not reach the provider. Check your internet connection.':
-    'No se pudo llegar al proveedor. Revisa tu conexión a internet.',
+  'The connection with the provider was cut. It happens without internet, or when a network of this computer changes.':
+    'Se cortó la conexión con el proveedor. Pasa cuando no hay internet o cuando cambia una red de este equipo.',
+  'Only a page opened on this same computer can do that.':
+    'Solo puede hacerlo una página abierta en este mismo equipo.',
+  'The provider could not be reached from this server.':
+    'No se pudo llegar al proveedor desde este servidor.',
+  'It goes from this tab straight to {company}. If the browser cuts an answer, it goes through Socket Tester on this same computer, which does not keep it. Closing the tab or signing out forgets it. Usage is billed to your {company} account.':
+    'Va de esta pestaña directa a {company}. Si el navegador corta una respuesta, pasa por Socket Tester en este mismo equipo, que no la guarda. Al cerrar la pestaña o la sesión se olvida. El uso se cobra en tu cuenta de {company}.',
   'What answers at that address is not Ollama.': 'Lo que responde en esa dirección no es Ollama.',
   'This key cannot use that model.': 'Esta clave no puede usar ese modelo.',
   'Could not reach the local model. Is Ollama running, and does it allow this address?':

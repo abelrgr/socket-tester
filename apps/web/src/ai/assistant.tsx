@@ -1,32 +1,46 @@
-import type { ConnectionSnapshot } from '@socket-tester/schema';
+import type { ConnectionSnapshot, Exchange } from '@socket-tester/schema';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api.ts';
-import { messagesOf, putMock } from '../lib/live.ts';
+import { putMock, useLive } from '../lib/live.ts';
+import { loadPart } from '../lib/load-part.ts';
+import type { MessageList } from '../lib/messages.ts';
 import { useSettings } from '../lib/settings.ts';
 import { useText } from '../lib/text.ts';
 import { EMPTY, useDraft } from '../session/draft.ts';
 import { Button, buttonClass } from '../ui/button.tsx';
 import { CopyButton, Problem, useAction } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
+import type { Model } from './ask.ts';
 import { buildContext, type Context } from './context.ts';
 import { type Answer, ASKS, type Ask, writePrompt } from './prompt.ts';
-import { addExchange, addTokens, type Exchange, useAccounts, useAiModel, useTalks } from './state.ts';
+import { addExchange, addTokens, saveTalk, useAccounts, useAiModel, useTalks } from './state.ts';
+
+/** What the questions are about: a session that is open, or a recording. */
+export interface Subject {
+  /** Of the session, or the file of the recording. */
+  id: string;
+  about: Parameters<typeof buildContext>[0];
+  list: MessageList;
+  /** Null for a recording. */
+  session: ConnectionSnapshot | null;
+}
 
 /** It explains and proposes. Nothing it says is sent or saved until the person presses the button. */
 export function Assistant({
-  connection,
+  subject,
   selected,
   onSelect,
   onClose,
 }: {
-  connection: ConnectionSnapshot;
+  subject: Subject;
   selected: number | null;
   onSelect: (seq: number) => void;
   onClose: () => void;
 }) {
   const t = useText();
   const model = useAiModel();
+  const hasTalk = useTalks((all) => (all[subject.id]?.exchanges.length ?? 0) > 0);
   return (
     <aside
       aria-label={t('AI assistant')}
@@ -53,8 +67,8 @@ export function Assistant({
           <Icon name="close" />
         </button>
       </div>
-      {model ? (
-        <Conversation connection={connection} model={model.id} selected={selected} onSelect={onSelect} />
+      {model || hasTalk ? (
+        <Conversation subject={subject} model={model} selected={selected} onSelect={onSelect} />
       ) : (
         <Start />
       )}
@@ -85,22 +99,27 @@ function Start() {
 const NOTHING: Exchange[] = [];
 
 function Conversation({
-  connection,
+  subject,
   model,
   selected,
   onSelect,
 }: {
-  connection: ConnectionSnapshot;
-  model: string;
+  subject: Subject;
+  /** Without one, what was said can still be read. */
+  model: Model | null;
   selected: number | null;
   onSelect: (seq: number) => void;
 }) {
   const t = useText();
   const { language, aiProvider: provider, localAddress } = useSettings();
-  const talk = useTalks((all) => all[connection.id]);
+  const { id, about, list, session } = subject;
+  const talk = useTalks((all) => all[id]);
   const exchanges = talk?.exchanges ?? NOTHING;
   const [text, setText] = useState('');
+  const [notSaved, setNotSaved] = useState(false);
   const [current, setCurrent] = useState<{ question: string; title: string; answer: string } | null>(null);
+  /** Kept to show it and to repeat it when it fails. */
+  const [asked, setAsked] = useState<{ question: string; shown: string } | null>(null);
   const running = useRef<AbortController | null>(null);
   useEffect(() => () => running.current?.abort(), []);
   const names: Record<Ask, string> = {
@@ -111,7 +130,8 @@ function Conversation({
   };
 
   const ask = useAction(async (question: string, shown: string) => {
-    const context = buildContext(connection, messagesOf(connection.id).items, selected);
+    if (!model) return;
+    const context = buildContext(about, list.items, selected);
     const stop = new AbortController();
     running.current?.abort();
     running.current = stop;
@@ -124,7 +144,7 @@ function Conversation({
         before: exchanges.at(-1) ?? null,
       });
       const options = {
-        model,
+        model: model.id,
         prompt,
         signal: stop.signal,
         onProgress: (progress: { title: string; answer: string }) => {
@@ -133,16 +153,25 @@ function Conversation({
       };
       const reply =
         provider === 'local'
-          ? await (await import('./local.ts')).askLocal(localAddress, options)
-          : await (await import('./ask.ts')).ask(
+          ? await (await loadPart(() => import('./local.ts'))).askLocal(localAddress, options)
+          : await (await loadPart(() => import('./ask.ts'))).ask(
               provider,
               useAccounts.getState()[provider]?.key ?? '',
               options,
             );
       if (stop.signal.aborted) return;
       if (provider !== 'local') addTokens(provider, reply.tokens);
-      addExchange(connection.id, { question: shown, answer: reply.answer }, context);
       setText('');
+      const exchange = { at: Date.now(), model: model.name, question: shown, answer: reply.answer };
+      // It is part of the conversation from now on, and saving it can take a moment.
+      setCurrent(null);
+      const kept = addExchange(id, exchange, context, session ? session.recording : id);
+      setNotSaved(
+        await kept.then(
+          () => false,
+          () => true,
+        ),
+      );
     } finally {
       if (running.current === stop) setCurrent(null);
     }
@@ -157,13 +186,13 @@ function Conversation({
     follows.current = false;
   };
   useLayoutEffect(() => {
-    if (!follows.current || !box.current) return;
-    // A problem is written under everything else.
-    if (ask.error) box.current.scrollTop = box.current.scrollHeight;
-    else if (lastQuestion.current) box.current.scrollTop = lastQuestion.current.offsetTop - 16;
+    if (follows.current && box.current && lastQuestion.current)
+      box.current.scrollTop = lastQuestion.current.offsetTop - 16;
   }, [current, exchanges, ask.error]);
+  const failed = current === null && ask.error !== null ? asked : null;
   const start = (question: string, shown: string) => {
     follows.current = true;
+    setAsked({ question, shown });
     void ask.start(question, shown);
   };
 
@@ -181,7 +210,7 @@ function Conversation({
         onKeyDown={letGo}
         onPointerDown={letGo}
       >
-        {exchanges.length === 0 && !current && !ask.error && (
+        {exchanges.length === 0 && !current && !failed && (
           <p className="m-auto max-w-[34ch] text-center text-mute">
             {t('Ask something, or start with one of the buttons below.')}
           </p>
@@ -189,10 +218,10 @@ function Conversation({
         {exchanges.map((exchange, index) => (
           <div
             key={index}
-            ref={current || index < exchanges.length - 1 ? undefined : lastQuestion}
+            ref={current || failed || index < exchanges.length - 1 ? undefined : lastQuestion}
             className="flex flex-col gap-3"
           >
-            <Told exchange={exchange} connection={connection} onSelect={onSelect} />
+            <Told exchange={exchange} subject={subject} onSelect={onSelect} />
           </div>
         ))}
         {current && (
@@ -202,45 +231,61 @@ function Conversation({
             <p className="m-0 whitespace-pre-wrap">{current.answer || t('Reading the session…')}</p>
           </div>
         )}
-        <Problem text={ask.error} />
+        {failed && (
+          <div ref={lastQuestion} className="flex flex-col items-start gap-3">
+            <Asked text={failed.shown} />
+            <Problem text={ask.error} />
+            <Button onClick={() => start(failed.question, failed.shown)}>{t('Ask again')}</Button>
+          </div>
+        )}
       </section>
       <div className="flex shrink-0 flex-col gap-2.5 border-t border-line px-4 pt-3 pb-4">
-        <div className="flex flex-wrap gap-1.5">
-          {(Object.keys(ASKS) as Ask[]).map((one) => (
-            <button
-              key={one}
-              type="button"
-              disabled={ask.busy}
-              className="rounded-md border border-edge bg-panel px-2.5 py-1.5 text-sm hover:bg-raised"
-              onClick={() => start(ASKS[one], names[one])}
+        {model ? (
+          <>
+            <div className="flex flex-wrap gap-1.5">
+              {(Object.keys(ASKS) as Ask[]).map((one) => (
+                <button
+                  key={one}
+                  type="button"
+                  disabled={ask.busy}
+                  className="rounded-md border border-edge bg-panel px-2.5 py-1.5 text-sm hover:bg-raised"
+                  onClick={() => start(ASKS[one], names[one])}
+                >
+                  {names[one]}
+                </button>
+              ))}
+            </div>
+            <form
+              className="flex gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (text.trim() && !ask.busy) start(text.trim(), text.trim());
+              }}
             >
-              {names[one]}
-            </button>
-          ))}
-        </div>
-        <form
-          className="flex gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (text.trim() && !ask.busy) start(text.trim(), text.trim());
-          }}
-        >
-          <input
-            className="field"
-            aria-label={t('Your question')}
-            placeholder={t('Ask anything about this traffic')}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-          />
-          {current ? (
-            <Button onClick={() => running.current?.abort()}>{t('Stop')}</Button>
-          ) : (
-            <Button type="submit" look="primary" disabled={text.trim() === ''}>
-              {t('Ask')}
-            </Button>
-          )}
-        </form>
-        <Shared connection={connection} selected={selected} last={talk?.shared ?? null} />
+              <input
+                className="field"
+                aria-label={t('Your question')}
+                placeholder={t('Ask anything about this traffic')}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+              />
+              {current ? (
+                <Button onClick={() => running.current?.abort()}>{t('Stop')}</Button>
+              ) : (
+                <Button type="submit" look="primary" disabled={text.trim() === ''}>
+                  {t('Ask')}
+                </Button>
+              )}
+            </form>
+            <Shared subject={subject} selected={selected} last={talk?.shared ?? null} />
+          </>
+        ) : (
+          <Link to="." search={{ settings: 'ai' }} className={buttonClass('primary', 'self-start')}>
+            {t('Set up AI to go on')}
+          </Link>
+        )}
+        {talk && exchanges.length > 0 && <Kept session={session} saved={talk.saved} />}
+        <Problem text={notSaved ? 'The last answer could not be saved in the recording.' : null} />
       </div>
     </>
   );
@@ -258,13 +303,40 @@ const Asked = ({ text }: { text: string }) => (
   <p className="m-0 self-end rounded-lg bg-raised px-3 py-2">{text}</p>
 );
 
+/** Where the conversation is, and how to keep it with the session. */
+function Kept({ session, saved }: { session: ConnectionSnapshot | null; saved: string | null }) {
+  const t = useText();
+  const isPublic = useLive((live) => live.session?.mode === 'public');
+  const save = useAction(async () => session && saveTalk(session));
+  if (isPublic) return null;
+  if (!session || session.recording)
+    return <span className="text-sm text-mute">{t('This chat is saved with the recording.')}</span>;
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" role="status">
+      {saved ? (
+        <>
+          <span className="text-mute">{t('Session and chat saved.')}</span>
+          <Link to="/recordings/$id" params={{ id: saved }} className="text-received underline">
+            {t('Open the recording')}
+          </Link>
+        </>
+      ) : (
+        <Button disabled={save.busy} onClick={() => save.start()}>
+          {t('Save the session with this chat')}
+        </Button>
+      )}
+      <Problem text={save.error} />
+    </div>
+  );
+}
+
 /** What was sent with the last answer or, before the first one, what would be sent now. */
 function Shared({
-  connection,
+  subject,
   selected,
   last,
 }: {
-  connection: ConnectionSnapshot;
+  subject: Subject;
   selected: number | null;
   last: Context | null;
 }) {
@@ -272,8 +344,8 @@ function Shared({
   const [open, setOpen] = useState(false);
   // Not on every message that arrives: it is a preview, and the real one is made when asking.
   const next = useMemo(
-    () => (last || !open ? null : buildContext(connection, messagesOf(connection.id).items, selected)),
-    [last, open, connection, selected],
+    () => (last || !open ? null : buildContext(subject.about, subject.list.items, selected)),
+    [last, open, subject, selected],
   );
   const context = last ?? next;
   return (
@@ -305,16 +377,16 @@ function Shared({
 
 function Told({
   exchange: { question, answer },
-  connection,
+  subject,
   onSelect,
 }: {
   exchange: Exchange;
-  connection: ConnectionSnapshot;
+  subject: Subject;
   onSelect: (seq: number) => void;
 }) {
   const t = useText();
   // One that is not there cannot be opened. It could also be invented.
-  const { items } = messagesOf(connection.id);
+  const { items } = subject.list;
   const refs = [...new Set(answer.basedOn)].filter((seq) => items.some((one) => one.seq === seq)).slice(0, 8);
   const titles: Record<Answer['kind'], string> = {
     none: '',
@@ -342,7 +414,7 @@ function Told({
         <div className="overflow-hidden rounded-lg border border-line">
           <div className="flex flex-wrap items-center gap-2 border-b border-line py-1.5 pr-1.5 pl-3">
             <span className="flex-1 font-medium">{titles[answer.kind]}</span>
-            <Use answer={answer} connection={connection} />
+            <Use answer={answer} session={subject.session} />
           </div>
           <pre className="m-0 bg-page p-3 font-mono text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
             {answer.content}
@@ -353,7 +425,7 @@ function Told({
   );
 }
 
-function Use({ answer, connection }: { answer: Answer; connection: ConnectionSnapshot }) {
+function Use({ answer, session }: { answer: Answer; session: ConnectionSnapshot | null }) {
   const t = useText();
   const navigate = useNavigate();
   const { change: draft } = useDraft();
@@ -368,13 +440,13 @@ function Use({ answer, connection }: { answer: Answer; connection: ConnectionSna
       const mock = await api.createMock({ name, text: content });
       putMock(mock);
       await navigate({ to: '/mocks/$id', params: { id: mock.id } });
-    } else {
-      draft(connection.id, { ...EMPTY, data: content, name: answer.name });
+    } else if (session) {
+      draft(session.id, { ...EMPTY, data: content, name: answer.name });
       document.getElementById('composer')?.scrollIntoView({ block: 'nearest' });
       setDone(true);
     }
   });
-  const canSend = connection.proxy === null && connection.config.protocol !== 'sse';
+  const canSend = session !== null && session.proxy === null && session.config.protocol !== 'sse';
   return (
     <>
       {kind === 'report' || (kind === 'message' && !canSend) ? (

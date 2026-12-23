@@ -2,6 +2,7 @@ import type { ConnectionSnapshot } from '@socket-tester/schema';
 import { Navigate, useParams } from '@tanstack/react-router';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Assistant } from '../ai/assistant.tsx';
+import { record, stopRecording } from '../ai/state.ts';
 import { api } from '../lib/api.ts';
 import { messagesOf, put, startWatching, useLive } from '../lib/live.ts';
 import { nameOf, PROTOCOLS, shortAddress } from '../lib/protocols.ts';
@@ -74,7 +75,7 @@ function Session({ connection }: { connection: ConnectionSnapshot }) {
       )}
       {isAsking && (
         <Assistant
-          connection={connection}
+          subject={{ id, about: connection, list, session: connection }}
           selected={selected}
           onSelect={setSelected}
           onClose={() => setIsAsking(false)}
@@ -101,8 +102,8 @@ function SessionHeader({
   const origin = saved?.find((one) => one.id === origins[id]);
   const act = useAction(async (what: 'close' | 'reopen' | 'remove' | 'save' | 'record' | 'stopRecording') => {
     if (what === 'remove') return api.remove(id);
-    if (what === 'record') return api.record(id, nameOf(config).slice(0, 100));
-    if (what === 'stopRecording') return api.stopRecording(id);
+    if (what === 'record') return record(connection);
+    if (what === 'stopRecording') return stopRecording(id);
     if (what === 'save') {
       const name = nameOf(config);
       const { id: file } = await api.save({ name, config: { ...config, name }, messages: [] });

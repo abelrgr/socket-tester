@@ -46,6 +46,58 @@ test('theme, mode and language stay after a reload', async ({ inside: page }) =>
   expect(await background()).toBe('rgb(247, 243, 248)');
 });
 
+test('every setting stays after a reload', async ({ inside: page, app }) => {
+  await page.route('http://localhost:9/api/tags', (route) =>
+    route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: { models: [{ name: 'gemma' }, { name: 'qwen' }] },
+    }),
+  );
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  const open = (section: string) => page.goto(`${app.url}/new?settings=${section}`);
+
+  await open('general');
+  await settings.getByText('Grove', { exact: true }).click();
+  await settings.getByText('Dark', { exact: true }).click();
+  await settings.getByRole('switch', { name: 'Compact rows' }).click();
+  await settings.getByText('Difference', { exact: true }).click();
+  await open('connections');
+  await settings.getByRole('switch', { name: 'Reconnect automatically' }).click();
+  await settings.getByLabel('Give up connecting after').selectOption('30000');
+  await settings.getByLabel('Ping every').selectOption('0');
+  await open('variables');
+  await settings.getByRole('button', { name: 'Add environment' }).click();
+  await expect(settings.getByLabel('Name', { exact: true })).toHaveValue('New environment');
+  await settings.getByRole('button', { name: 'Add variable' }).click();
+  await settings.getByLabel('Variable name').fill('REGION');
+  await settings.getByLabel('Value of REGION').fill('eu');
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  await open('ai');
+  await settings.getByText('This computer', { exact: true }).click();
+  await settings.getByLabel('Address of Ollama').fill('http://localhost:9');
+  await settings.getByLabel('Address of Ollama').blur();
+  await settings.getByText('qwen', { exact: true }).click();
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+
+  await open('general');
+  await page.reload();
+  await expect(settings.getByRole('radio', { name: 'Grove' }).or(settings.getByLabel('Grove'))).toBeChecked();
+  await expect(settings.getByRole('radio', { name: 'Dark' })).toBeChecked();
+  await expect(settings.getByRole('switch', { name: 'Compact rows' })).toBeChecked();
+  await expect(settings.getByRole('radio', { name: 'Difference' })).toBeChecked();
+  await open('connections');
+  await expect(settings.getByRole('switch', { name: 'Reconnect automatically' })).not.toBeChecked();
+  await expect(settings.getByLabel('Give up connecting after')).toHaveValue('30000');
+  await expect(settings.getByLabel('Ping every')).toHaveValue('0');
+  await open('variables');
+  await expect(settings.getByLabel('Name', { exact: true })).toHaveValue('New environment');
+  await expect(settings.getByLabel('Value of REGION')).toHaveValue('eu');
+  await open('ai');
+  await expect(settings.getByText('In use: qwen')).toBeVisible();
+  await expect(settings.getByLabel('Address of Ollama')).toHaveValue('http://localhost:9');
+  await expect(settings.getByRole('radio', { name: 'qwen' })).toBeChecked();
+});
+
 test('about, and Back closes the settings', async ({ inside: page }) => {
   await page.getByRole('link', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'About' }).click();

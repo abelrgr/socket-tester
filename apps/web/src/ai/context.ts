@@ -14,7 +14,7 @@ export interface Context {
 }
 
 export function buildContext(
-  { config, state, steps, failure }: ConnectionSnapshot,
+  { config, state, steps, failure }: Pick<ConnectionSnapshot, 'config' | 'state' | 'steps' | 'failure'>,
   items: MessageRecord[],
   selected: number | null,
 ): Context {

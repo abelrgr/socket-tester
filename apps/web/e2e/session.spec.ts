@@ -160,3 +160,25 @@ test('comes back by itself when the server restarts', async ({ inside: page, app
   });
   await expect(page.getByText('Socket Tester is not answering')).toHaveCount(0);
 });
+
+test('reloads by itself when a part of the page is gone after an update', async ({ inside: page, app }) => {
+  await page.goto(app.url);
+  let missing = true;
+  let refused = 0;
+  await page.route('**/assets/code-editor-*.js', (route) => {
+    if (!missing) return route.continue();
+    refused++;
+    return route.fulfill({ status: 404 });
+  });
+  // Only a real load of the page, not a change of screen.
+  page.on('load', () => {
+    missing = false;
+  });
+  await page.getByRole('link', { name: 'Test servers' }).click();
+  await page.getByRole('button', { name: 'Start and connect' }).click();
+  await expect(editor(page)).toBeVisible();
+  expect(refused).toBeGreaterThan(0);
+  expect(missing).toBe(false);
+  // After the reload it is the same session.
+  await expect(page.getByRole('heading', { name: 'Orders feed', level: 1 })).toBeVisible();
+});

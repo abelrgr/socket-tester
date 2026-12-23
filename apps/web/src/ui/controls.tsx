@@ -5,6 +5,9 @@ import { useText } from '../lib/text.ts';
 import { Button } from './button.tsx';
 import { Icon } from './icon.tsx';
 
+const option =
+  'cursor-pointer rounded-md border border-edge bg-panel px-3 py-[7px] hover:bg-raised has-checked:border-received has-checked:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-received';
+
 /** A few choices side by side. They are radio buttons, so the arrow keys work. */
 export function Choice<T extends string>({
   label,
@@ -25,10 +28,7 @@ export function Choice<T extends string>({
       <legend className={hideLabel ? 'sr-only' : 'mb-2 p-0 font-medium'}>{label}</legend>
       <div className="flex flex-wrap gap-1.5">
         {options.map(([key, text]) => (
-          <label
-            key={key}
-            className="cursor-pointer rounded-md border border-edge bg-panel px-3 py-[7px] hover:bg-raised has-checked:border-received has-checked:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-received"
-          >
+          <label key={key} className={option}>
             <input
               type="radio"
               name={name}
@@ -40,6 +40,48 @@ export function Choice<T extends string>({
           </label>
         ))}
       </div>
+    </fieldset>
+  );
+}
+
+/** The same look, for when more than one can be chosen. */
+export function Choices<T extends string>({
+  label,
+  options,
+  values,
+  onChange,
+  children,
+}: {
+  label: string;
+  options: readonly (readonly [T, string])[];
+  values: readonly T[];
+  onChange: (values: T[]) => void;
+  children?: ReactNode;
+}) {
+  return (
+    <fieldset className="m-0 border-0 p-0">
+      <legend className="mb-2 p-0 font-medium">{label}</legend>
+      <div className="flex flex-wrap gap-1.5">
+        {options.map(([key, text]) => (
+          <label key={key} className={`${option} flex items-center gap-2`}>
+            <input
+              type="checkbox"
+              className="m-0 size-4 accent-received-fill outline-none"
+              checked={values.includes(key)}
+              // In the order of the list, whatever the order they were pressed in.
+              onChange={({ target }) =>
+                onChange(
+                  options
+                    .map(([one]) => one)
+                    .filter((one) => (one === key ? target.checked : values.includes(one))),
+                )
+              }
+            />
+            {text}
+          </label>
+        ))}
+      </div>
+      {children}
     </fieldset>
   );
 }

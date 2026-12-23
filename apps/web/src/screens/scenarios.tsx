@@ -3,13 +3,14 @@ import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.ts';
 import { putJob, useLive } from '../lib/live.ts';
+import { loadPart } from '../lib/load-part.ts';
 import { formatMs, useText } from '../lib/text.ts';
 import { useEnvironment } from '../shell.tsx';
 import { Button, buttonClass } from '../ui/button.tsx';
 import { CopyButton, Field, Panel, Problem, useAction } from '../ui/controls.tsx';
 import { page, pageTitle } from './connect-tabs.tsx';
 
-const CodeEditor = lazy(() => import('../ui/code-editor.tsx'));
+const CodeEditor = lazy(() => loadPart(() => import('../ui/code-editor.tsx')));
 
 const example = (connect: string) => `# Sends a message and checks what comes back.
 connect: ${connect}

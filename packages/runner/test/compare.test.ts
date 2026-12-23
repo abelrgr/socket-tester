@@ -1,9 +1,11 @@
 import type { MessageRecord } from '@socket-tester/schema';
 import { expect, it } from 'vitest';
 import {
+  chatLine,
   compareMessages,
   headerLine,
   parseScenario,
+  readChat,
   readHeader,
   readMessage,
   replay,
@@ -118,4 +120,17 @@ it('reads its own files and forgives a line that was cut', () => {
   const text = JSON.stringify(message);
   expect(readMessage(text)).toEqual(message);
   expect(readMessage(text.slice(0, -5))).toBeNull();
+  // The chat with the AI goes in lines of its own, and one kind is never taken for the other.
+  const exchange = {
+    at: 5,
+    model: 'm',
+    question: 'Why?\nReally?',
+    answer: { title: 'T', answer: 'A', basedOn: [1], kind: 'none' as const, name: '', content: '' },
+  };
+  const said = chatLine(exchange);
+  expect(said.trimEnd()).not.toContain('\n');
+  expect(readChat(said)).toEqual(exchange);
+  expect(readMessage(said)).toBeNull();
+  expect(readChat(text)).toBeNull();
+  expect(readChat(said.slice(0, -5))).toBeNull();
 });

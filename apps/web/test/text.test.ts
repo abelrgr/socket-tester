@@ -13,7 +13,7 @@ it('has every text of the interface in Spanish', () => {
   const code = read('apps/web/src/**/*.{ts,tsx}');
   const used = [
     ...find(code, /\bt\(\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")/g),
-    ...find(code, /new Error\(\s*'((?:[^'\\]|\\.)*[.?])'/g),
+    ...find(code, /new (?:Error|Unreachable)\(\s*'((?:[^'\\]|\\.)*[.?])'/g),
     ...find(code, /handshake: '([^']+)'/g),
   ];
   expect(used.length).toBeGreaterThan(300);

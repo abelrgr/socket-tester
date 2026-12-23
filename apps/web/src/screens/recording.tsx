@@ -1,6 +1,8 @@
 import type { ConnectionConfig, MessageRecord } from '@socket-tester/schema';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
+import { Assistant } from '../ai/assistant.tsx';
+import { loadTalk } from '../ai/state.ts';
 import { api } from '../lib/api.ts';
 import { putMock, useLive } from '../lib/live.ts';
 import { MessageList } from '../lib/messages.ts';
@@ -30,9 +32,14 @@ function Loaded({ id }: { id: string }) {
   const [list] = useState(() => new MessageList());
   const [header, setHeader] = useState<{ name: string; config: ConnectionConfig } | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
+  const [isAsking, setIsAsking] = useState(false);
   const load = useAction(async (isWanted: () => boolean) => {
     const first = await api.recording(id);
     if (isWanted()) setHeader(first);
+    // What was asked is part of the recording, so it is shown with it.
+    const chat = loadTalk(id).then((exchanges) => {
+      if (isWanted() && exchanges.length > 0) setIsAsking(true);
+    });
     for (
       let after = 0, page: MessageRecord[];
       isWanted() && list.items.length < MAX_LOADED;
@@ -42,6 +49,7 @@ function Loaded({ id }: { id: string }) {
       if (isWanted()) list.add(page, 0);
       if (page.length < PAGE) break;
     }
+    await chat;
   });
   useEffect(() => {
     let isWanted = true;
@@ -82,6 +90,9 @@ function Loaded({ id }: { id: string }) {
                   size: formatSize(info.size),
                 })}
             </span>
+            <Button disabled={!header} aria-pressed={isAsking} onClick={() => setIsAsking(!isAsking)}>
+              {t('Ask AI')}
+            </Button>
             <a href={api.recordingFile(id)} download className={buttonClass()}>
               {t('Download')}
             </a>
@@ -120,6 +131,19 @@ function Loaded({ id }: { id: string }) {
         )}
       </main>
       {message && <MessageDetail list={list} message={message} onClose={() => setSelected(null)} />}
+      {isAsking && header && (
+        <Assistant
+          subject={{
+            id,
+            about: { config: header.config, state: 'closed', steps: [], failure: null },
+            list,
+            session: null,
+          }}
+          selected={selected}
+          onSelect={setSelected}
+          onClose={() => setIsAsking(false)}
+        />
+      )}
     </div>
   );
 }

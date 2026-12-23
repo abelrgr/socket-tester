@@ -1,7 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { ask as askProvider } from '../src/ai/ask.ts';
 import { askCompatible, listCompatible } from '../src/ai/compatible.ts';
 import { readAnswer } from '../src/ai/prompt.ts';
 import { maskKey } from '../src/ai/secrets.ts';
+import { useLive } from '../src/lib/live.ts';
 
 const ANSWER = { title: 'Fine', answer: 'Ñandú, yes.', basedOn: [1], kind: 'none', name: '', content: '' };
 const calls: { url: string; key: string | null; body: Record<string, unknown> | null }[] = [];
@@ -96,10 +98,102 @@ it.each([
   ['a filter', [stream(says('{', 'content_filter'))], /did not want/],
   ['a cut answer', [stream(says('{"title":"a', 'length'))], /too long/],
   ['something else', [stream(says('I cannot do JSON', 'stop'))], /right form/],
-  ['no internet', [], /Could not reach the provider/],
+  ['no internet', [], /connection with the provider was cut/],
 ])('explains %s', async (_name, answers, message) => {
   serve(...answers);
   await expect(ask()).rejects.toThrow(message);
+});
+
+/** Some of the answer, and then the network goes away. */
+function cutStream(piece: string) {
+  const bytes = new TextEncoder().encode(`data: ${JSON.stringify(says(piece))}\n\n`);
+  let sent = false;
+  return new Response(
+    new ReadableStream({
+      pull(controller) {
+        if (sent) return controller.error(new TypeError('network error'));
+        sent = true;
+        controller.enqueue(bytes);
+      },
+    }),
+  );
+}
+
+it('asks again when the answer is cut in the middle, but not for ever', async () => {
+  vi.useFakeTimers();
+  try {
+    const whole = JSON.stringify(ANSWER);
+    const seen: string[] = [];
+    const options = {
+      model: 'm',
+      prompt: 'Why?',
+      signal: new AbortController().signal,
+      onProgress: ({ answer }: { answer: string }) => seen.push(answer),
+    };
+    serve(cutStream(whole.slice(0, 40)), stream(says(whole, 'stop')));
+    const reply = askProvider('openai', 'the-key', options);
+    await vi.runAllTimersAsync();
+    expect((await reply).answer).toEqual(ANSWER);
+    expect(calls).toHaveLength(2);
+    // The half that was on the screen goes away before the new one.
+    expect(seen).toContain('');
+
+    serve(cutStream('{'), cutStream('{'), cutStream('{'), stream(says(whole, 'stop')));
+    const lost = expect(askProvider('openai', 'the-key', options)).rejects.toThrow(/was cut/);
+    await vi.runAllTimersAsync();
+    await lost;
+    expect(calls).toHaveLength(3);
+
+    // What the provider refuses is not repeated.
+    serve(json({ error: 'no' }, 401));
+    await expect(askProvider('openai', 'the-key', options)).rejects.toThrow(/does not accept this key/);
+    expect(calls).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('goes through our server after a cut, only on this same computer', async () => {
+  vi.useFakeTimers();
+  const whole = JSON.stringify(ANSWER);
+  const relayed = () => {
+    const response = stream(says(whole, 'stop'));
+    response.headers.set('x-ai-relayed', '1');
+    return response;
+  };
+  const go = async (hostname: string, mode: 'local' | 'public', ...answers: Response[]) => {
+    vi.stubGlobal('location', { hostname });
+    useLive.setState({ session: { mode } as never });
+    serve(...answers);
+    const options = {
+      model: 'm',
+      prompt: 'Why?',
+      signal: new AbortController().signal,
+      onProgress: () => {},
+    };
+    const reply = askProvider('openai', 'the-key', options).catch((error: Error) => error.message);
+    await vi.runAllTimersAsync();
+    await reply;
+    return calls.map(({ url, key }) => `${url} ${key}`);
+  };
+  const direct = 'https://api.openai.com/v1/chat/completions Bearer the-key';
+  const ours = '/api/ai/openai null';
+  try {
+    expect(await go('localhost', 'local', relayed())).toEqual([direct]);
+    expect(await go('localhost', 'local', cutStream('{'), relayed())).toEqual([direct, ours]);
+    // Without the mark it is our server that answers, so it is not taken for the provider.
+    expect(await go('127.0.0.1', 'local', cutStream('{'), json({}, 401), relayed())).toEqual([
+      direct,
+      ours,
+      ours,
+    ]);
+    expect(await go('192.168.1.20', 'local', cutStream('{'), relayed())).toEqual([direct, direct]);
+    expect(await go('tester.example.com', 'local', cutStream('{'), relayed())).toEqual([direct, direct]);
+    expect(await go('localhost', 'public', cutStream('{'), relayed())).toEqual([direct, direct]);
+  } finally {
+    useLive.setState({ session: null });
+    vi.useRealTimers();
+  }
 });
 
 it('can be stopped', async () => {

@@ -2,6 +2,7 @@ import type { ConnectionSnapshot, Outgoing } from '@socket-tester/schema';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { api, type TestServer } from '../lib/api.ts';
 import { useLive } from '../lib/live.ts';
+import { loadPart } from '../lib/load-part.ts';
 import { nameOf, shortAddress } from '../lib/protocols.ts';
 import { change as changeSettings, useSettings } from '../lib/settings.ts';
 import { useText } from '../lib/text.ts';
@@ -9,7 +10,7 @@ import { Button } from '../ui/button.tsx';
 import { Choice, Field, Modal, Problem, useAction } from '../ui/controls.tsx';
 import { EMPTY, fromMessage, toMessage, useDraft } from './draft.ts';
 
-const CodeEditor = lazy(() => import('../ui/code-editor.tsx'));
+const CodeEditor = lazy(() => loadPart(() => import('../ui/code-editor.tsx')));
 
 let testServers: Promise<TestServer[]> | null = null;
 

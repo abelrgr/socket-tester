@@ -1,4 +1,5 @@
 import {
+  appendFileSync,
   closeSync,
   createReadStream,
   createWriteStream,
@@ -14,8 +15,15 @@ import {
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { EngineError, type Session } from '@socket-tester/engine';
-import { headerLine, type RecordingHeader, readHeader, readMessage } from '@socket-tester/runner';
-import type { MessageRecord, RecordingInfo } from '@socket-tester/schema';
+import {
+  chatLine,
+  headerLine,
+  type RecordingHeader,
+  readChat,
+  readHeader,
+  readMessage,
+} from '@socket-tester/runner';
+import type { Exchange, MessageRecord, RecordingInfo } from '@socket-tester/schema';
 import { freeName } from './files.ts';
 
 const FILE = /^[a-z0-9][a-z0-9-]{0,99}\.session\.jsonl$/;
@@ -26,6 +34,7 @@ const MAX_FILE_BYTES = 1024 * 1024 * 1024;
 
 interface Recorder {
   file: string;
+  write: (text: string) => void;
   stop: () => Promise<void>;
 }
 
@@ -35,7 +44,7 @@ export class Recordings {
   readonly #directory: string | null;
   readonly #active = new Map<Session, Recorder>();
   /** Counting lines means reading the whole file, so it is done once for each version of it. */
-  readonly #counts = new Map<string, { version: string; count: number; endedAt: number }>();
+  readonly #counts = new Map<string, { version: string; count: number; chat: number; endedAt: number }>();
 
   constructor(directory: string | null) {
     this.#directory = directory && join(directory, 'recordings');
@@ -87,6 +96,7 @@ export class Recordings {
     });
     this.#active.set(connection, {
       file,
+      write: (text) => output.write(text),
       stop: async () => {
         clearInterval(timer);
         flush(true);
@@ -124,12 +134,32 @@ export class Recordings {
   /** Read as it goes, so a long recording does not have to fit in memory. */
   async messages(id: string, after: number, limit: number): Promise<MessageRecord[]> {
     const messages: MessageRecord[] = [];
-    for await (const message of this.#read(this.path(id))) {
-      if (message.seq <= after) continue;
+    for await (const line of this.#lines(this.path(id))) {
+      const message = readMessage(line);
+      if (!message || message.seq <= after) continue;
       messages.push(message);
       if (messages.length >= limit) break;
     }
     return messages;
+  }
+
+  async chat(id: string): Promise<Exchange[]> {
+    const chat: Exchange[] = [];
+    for await (const line of this.#lines(this.path(id))) {
+      const exchange = readChat(line);
+      if (exchange) chat.push(exchange);
+    }
+    return chat;
+  }
+
+  /** In the same file, so it goes wherever the recording goes. It can be one that is being written or a finished one. */
+  addChat(id: string, exchanges: Exchange[]): void {
+    const path = this.path(id);
+    const text = exchanges.map(chatLine).join('');
+    const recorder = [...this.#active.values()].find((one) => one.file === id);
+    if (recorder) recorder.write(text);
+    // A file that was cut ends in the middle of a line, and this has to start in its own.
+    else appendFileSync(path, endsLine(path) ? text : `\n${text}`);
   }
 
   /** Checks every line before keeping the file. */
@@ -137,7 +167,7 @@ export class Recordings {
     const directory = this.#place();
     const lines = text.split('\n').filter((line) => line.trim() !== '');
     const header = readHeader(lines[0] ?? '');
-    if (!header || lines.slice(1).some((line) => !readMessage(line))) {
+    if (!header || lines.slice(1).some((line) => !readMessage(line) && !readChat(line))) {
       throw new EngineError('NOT_A_RECORDING', 'That file is not a recording.');
     }
     const file = freeName(header.name, '.session.jsonl', 'recording', (one) =>
@@ -179,12 +209,16 @@ export class Recordings {
     let known = this.#counts.get(id);
     if (known?.version !== version) {
       let count = 0;
+      let chat = 0;
       let endedAt = startedAt;
-      for await (const message of this.#read(path)) {
-        count++;
-        endedAt = message.at;
+      for await (const line of this.#lines(path)) {
+        const message = readMessage(line);
+        if (message) {
+          count++;
+          endedAt = message.at;
+        } else if (readChat(line)) chat++;
       }
-      known = { version, count, endedAt };
+      known = { version, count, chat, endedAt };
       this.#counts.set(id, known);
     }
     const isActive = [...this.#active.values()].some((recorder) => recorder.file === id);
@@ -195,12 +229,14 @@ export class Recordings {
       protocol: config.protocol,
       size,
       count: known.count,
+      chat: known.chat,
       ms: known.endedAt - startedAt,
       isActive,
     };
   }
 
-  async *#read(path: string): AsyncGenerator<MessageRecord> {
+  /** All but the first, which is the header. */
+  async *#lines(path: string): AsyncGenerator<string> {
     const input = createReadStream(path);
     try {
       let isFirst = true;
@@ -209,8 +245,7 @@ export class Recordings {
           isFirst = false;
           continue;
         }
-        const message = readMessage(line);
-        if (message) yield message;
+        yield line;
       }
     } finally {
       input.destroy();
@@ -223,6 +258,17 @@ const end = (output: WriteStream) =>
     if (output.destroyed) resolve();
     else output.end(() => resolve());
   });
+
+function endsLine(path: string): boolean {
+  const file = openSync(path, 'r');
+  try {
+    const last = Buffer.alloc(1);
+    readSync(file, last, 0, 1, Math.max(0, statSync(path).size - 1));
+    return last.toString() === '\n';
+  } finally {
+    closeSync(file);
+  }
+}
 
 function firstLine(path: string): string {
   const file = openSync(path, 'r');

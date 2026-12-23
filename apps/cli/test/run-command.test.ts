@@ -9,7 +9,12 @@ import { runCommand } from '../src/run-command.ts';
 
 let directory: string;
 let port: number;
-const servers = new TestServers({ key: 'k', maxClients: 100, amqpUrl: '' });
+const servers = new TestServers({
+  key: 'k',
+  maxClients: 100,
+  amqpUrl: '',
+  connectBroker: () => Promise.reject(new Error('no broker')),
+});
 const server = createServer();
 server.on('upgrade', (request, socket, head) => servers.handleUpgrade(request, socket, head));
 

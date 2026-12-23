@@ -10,12 +10,16 @@ const HAS_FALLBACK = /^claude-(opus-5|sonnet-5-[56]|fable-5)/;
 /** The ones from before adaptive thinking. They answer without it. */
 const IS_OLD = /^claude-(\d|haiku-4|(opus|sonnet)-4-([0-5]|\d{8})(-|$))/;
 
-const connect = (key: string) => new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
+const connect = (key: string, way?: typeof fetch) =>
+  new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, ...(way && { fetch: way }) });
 
-export async function askClaude(key: string, { model, prompt, signal, onProgress }: Options): Promise<Reply> {
+export async function askClaude(
+  key: string,
+  { model, prompt, signal, onProgress, fetch }: Options,
+): Promise<Reply> {
   const isOld = IS_OLD.test(model);
   try {
-    const stream = connect(key).beta.messages.stream(
+    const stream = connect(key, fetch).beta.messages.stream(
       {
         model,
         max_tokens: MAX_TOKENS,

@@ -12,7 +12,12 @@ export function explainStatus(status: number, said: string): Error {
 }
 
 export const stopped = () => new Error('Stopped.');
-export const unreachable = () => new Error('Could not reach the provider. Check your internet connection.');
+/** The only failure that can go away by itself in a moment. */
+export class Unreachable extends Error {}
+export const unreachable = () =>
+  new Unreachable(
+    'The connection with the provider was cut. It happens without internet, or when a network of this computer changes.',
+  );
 export const badForm = () => new Error('The answer did not come in the right form. Ask again.');
 export const tooLong = () => new Error('The answer was too long and it was cut. Ask for something smaller.');
 export const declined = () => new Error('The model did not want to answer this question.');

@@ -111,6 +111,6 @@ export const until = (check: () => unknown, timeout = 5_000) =>
   );
 
 export const testServer = async (browser: Browser, id: string) => {
-  const { body } = await browser.fetch('/api/test-servers?wait');
+  const { body } = await browser.fetch('/api/test-servers');
   return body.find((one: { id: string }) => one.id === id);
 };

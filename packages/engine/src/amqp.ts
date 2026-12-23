@@ -9,8 +9,10 @@ import {
   type SocketOptions,
 } from 'amqplib';
 import { type Adapter, type AdapterContext, limitUnfinished } from './adapter.ts';
+import { Dialer } from './dialer.ts';
 import { EngineError, fromNetworkError } from './failure.ts';
 import { encodingOf } from './mqtt.ts';
+import type { NetworkPolicy } from './policy.ts';
 
 /** How many messages the broker may send before we confirm. */
 const PREFETCH = 100;
@@ -49,12 +51,12 @@ export function openAmqp(config: AmqpConfig, context: AdapterContext): Adapter {
     );
     if (ended) return;
     model.on('error', (cause) => {
-      failure ??= explain(cause, opened ? undefined : 'handshake');
+      failure ??= explainAmqp(cause, opened ? undefined : 'handshake');
     });
     model.on('close', () => end('', failure));
     channel = await model.createConfirmChannel();
     channel.on('error', (cause) => {
-      failure ??= explain(cause, opened ? undefined : 'handshake');
+      failure ??= explainAmqp(cause, opened ? undefined : 'handshake');
     });
     // The broker closes the channel after a mistake, and without it this session cannot do anything.
     channel.on('close', () => end('', failure));
@@ -113,7 +115,7 @@ export function openAmqp(config: AmqpConfig, context: AdapterContext): Adapter {
     });
   };
 
-  start().catch((cause) => end('', dialer.failure ?? failure ?? explain(cause, 'handshake')));
+  start().catch((cause) => end('', dialer.failure ?? failure ?? explainAmqp(cause, 'handshake')));
 
   return {
     async send(message: Outgoing) {
@@ -135,7 +137,7 @@ export function openAmqp(config: AmqpConfig, context: AdapterContext): Adapter {
             headers: message.properties,
             ...(message.contentType && { contentType: message.contentType }),
           },
-          (cause: unknown) => (cause ? reject(explain(cause)) : resolve()),
+          (cause: unknown) => (cause ? reject(explainAmqp(cause)) : resolve()),
         );
       });
       hooks.onConfirmed(performance.now() - start);
@@ -152,7 +154,53 @@ export function openAmqp(config: AmqpConfig, context: AdapterContext): Adapter {
   };
 }
 
-function explain(cause: unknown, step?: 'handshake'): EngineError {
+export interface Broker {
+  model: ChannelModel;
+  /** Call it when a whole message arrived. */
+  finished: () => void;
+}
+
+/** A connection of our own to the broker of a person, with the same checks as the ones of a session. */
+export async function connectBroker(
+  address: string,
+  policy: NetworkPolicy,
+  { timeoutMs, maxPayloadBytes }: { timeoutMs: number; maxPayloadBytes: number },
+): Promise<Broker> {
+  const url = new URL(address);
+  const secure = url.protocol === 'amqps:';
+  const trusted = policy.isTrusted?.(url) ?? false;
+  const dialer = new Dialer({ secure, verifyTls: true, policy, trusted, onStep: () => {} });
+  let isLate = false;
+  const timer = setTimeout(() => {
+    isLate = true;
+    dialer.destroy();
+  }, timeoutMs);
+  try {
+    const stream = await dialer.dial({ host: url.hostname, port: url.port || (secure ? 5671 : 5672) });
+    const finished = limitUnfinished(stream, maxPayloadBytes);
+    const model = await connect(
+      {
+        protocol: secure ? 'amqps' : 'amqp',
+        hostname: url.hostname,
+        username: decodeURIComponent(url.username) || 'guest',
+        password: decodeURIComponent(url.password) || 'guest',
+        vhost: decodeURIComponent(url.pathname.slice(1)) || '/',
+        heartbeat: 15,
+      },
+      { stream, clientProperties: { product: 'Socket Tester' } } as SocketOptions,
+    );
+    model.on('close', () => dialer.destroy());
+    return { model, finished };
+  } catch (cause) {
+    dialer.destroy();
+    if (isLate) throw new EngineError('ETIMEDOUT', 'The server did not answer in time.');
+    throw dialer.failure ?? explainAmqp(cause, 'handshake');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function explainAmqp(cause: unknown, step?: 'handshake'): EngineError {
   if (cause instanceof EngineError) return cause;
   const { code, message = '' } = cause as { code?: unknown; message?: string };
   const extra = step ? { step } : {};

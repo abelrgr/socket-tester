@@ -6,7 +6,14 @@ export { subjectOf } from './message.ts';
 export { type MockFile, parseMock, switchRule } from './mock-file.ts';
 export { mockFrom } from './mock-from-recording.ts';
 export { MockServer, type MockSnapshot } from './mock-server.ts';
-export { headerLine, type RecordingHeader, readHeader, readMessage } from './recording.ts';
+export {
+  chatLine,
+  headerLine,
+  type RecordingHeader,
+  readChat,
+  readHeader,
+  readMessage,
+} from './recording.ts';
 export { type ReplayResult, replay } from './replay.ts';
 export { type FileResult, junitReport, textReport } from './report.ts';
 export { runScenario, toOutgoing } from './run.ts';

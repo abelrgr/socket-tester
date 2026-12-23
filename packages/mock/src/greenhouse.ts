@@ -1,6 +1,6 @@
 import type { Duplex } from 'node:stream';
 import { Aedes } from 'aedes';
-import { everySecond, isBadTurn, SLOW_MS, type TestOptions } from './options.ts';
+import { type TestOptions, Trouble } from './options.ts';
 
 const ALARM_EVERY = 100;
 
@@ -25,22 +25,16 @@ export async function serveGreenhouse(stream: Duplex, options: TestOptions): Pro
   for (const { topic, read } of SENSORS) publish(topic, read(0));
   publish('greenhouse/alarm', 'none');
 
-  let stop: (() => void) | undefined;
-  const start = () => {
-    stop = everySecond(options.rate, (count) => {
-      const sensor = SENSORS[count % SENSORS.length];
-      if (!sensor || stream.writableNeedDrain) return;
-      const value = sensor.read(Math.floor(count / SENSORS.length));
-      publish(sensor.topic, isBadTurn(options, count) ? 'NaN' : value);
-      if (count % ALARM_EVERY === 0)
-        publish('greenhouse/alarm', count % (ALARM_EVERY * 2) === 0 ? 'none' : 'too hot');
-    });
-  };
-  const wait = options.fault === 'slow' ? setTimeout(start, SLOW_MS) : undefined;
-  if (!wait) start();
+  const stop = new Trouble(options).lateFeed((count, isBad) => {
+    const sensor = SENSORS[count % SENSORS.length];
+    if (!sensor || stream.writableNeedDrain) return;
+    const value = sensor.read(Math.floor(count / SENSORS.length));
+    publish(sensor.topic, isBad ? 'NaN' : value);
+    if (count % ALARM_EVERY === 0)
+      publish('greenhouse/alarm', count % (ALARM_EVERY * 2) === 0 ? 'none' : 'too hot');
+  });
   stream.on('close', () => {
-    clearTimeout(wait);
-    stop?.();
+    stop();
     broker.close();
   });
   broker.handle(readingEverything(stream));

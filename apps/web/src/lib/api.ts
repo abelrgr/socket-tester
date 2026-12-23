@@ -3,6 +3,7 @@ import type {
   ConnectionConfigInput,
   ConnectionSnapshot,
   EnvironmentInput,
+  Exchange,
   Job,
   LoadOptions,
   LoadResult,
@@ -99,8 +100,8 @@ export const api = {
   signIn: (password: string, remember: boolean) => call<unknown>('POST', '/session', { password, remember }),
   signOut: () => call<void>('DELETE', '/session'),
 
-  /** Waiting is only to be sure about RabbitMQ. */
-  testServers: (wait = false) => call<TestServer[]>('GET', `/test-servers${wait ? '?wait' : ''}`),
+  testServers: () => call<TestServer[]>('GET', '/test-servers'),
+  startBilling: (address: string) => call<void>('POST', '/test-servers/billing', { address }),
   open: (config: ConnectionConfigInput, environment: string | null) =>
     call<ConnectionSnapshot>('POST', '/connections', { config, environment }),
   reopen: (connection: string) => call<ConnectionSnapshot>('POST', `/connections/${id(connection)}/open`),
@@ -142,6 +143,9 @@ export const api = {
     call<{ name: string; startedAt: number; config: ConnectionConfig }>('GET', `/recordings/${id(file)}`),
   recordingMessages: (file: string, after: number, limit: number) =>
     call<MessageRecord[]>('GET', `/recordings/${id(file)}/messages?after=${after}&limit=${limit}`),
+  recordingChat: (file: string) => call<Exchange[]>('GET', `/recordings/${id(file)}/chat`),
+  addChat: (file: string, exchanges: Exchange[]) =>
+    call<void>('POST', `/recordings/${id(file)}/chat`, exchanges),
   recordingFile: (file: string) => `/api/recordings/${id(file)}/file`,
   addRecording: async (file: File) => call<{ id: string }>('POST', '/recordings', await file.text()),
   removeRecording: (file: string) => call<void>('DELETE', `/recordings/${id(file)}`),

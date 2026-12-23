@@ -63,6 +63,8 @@ export interface RecordingInfo {
   startedAt: number;
   ms: number;
   count: number;
+  /** Questions to the AI that are kept with it. */
+  chat: number;
   size: number;
   /** It is still being written. */
   isActive: boolean;

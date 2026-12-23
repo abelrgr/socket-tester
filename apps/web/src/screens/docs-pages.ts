@@ -18,6 +18,7 @@ const GROUPS: Record<string, string[]> = {
     'ai',
     'agents',
     'message-queues',
+    'amqp-server',
   ],
   'Fix a problem': ['does-not-connect', 'disconnects'],
   Reference: ['command-line', 'api', 'server-settings'],

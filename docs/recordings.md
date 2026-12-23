@@ -9,6 +9,15 @@ Each recording is a file in the `recordings` folder of the server, with one mess
 someone and add it again in **Settings**, **Data**. The names of your secrets are in the file, and never their values. What
 the server sent is kept as it came, so look at it before sharing it.
 
+### With the chat with the AI
+
+What you ask [the AI](ai.md) about a session is kept in its recording, with the answers and the name of the model. It
+includes what you asked before pressing **Record**. When you open the recording, the chat is there, and you can go on
+asking about it. Whoever gets the file can read the chat too, even without a key.
+
+If you are not recording, press **Save the session with this chat** in the panel. It makes a recording with the messages in
+memory and the chat, in one step.
+
 ## Compare with another server
 
 Open a recording and press **Compare with another server**. The same messages are sent again at the same pace, and the

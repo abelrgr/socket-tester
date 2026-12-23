@@ -95,6 +95,47 @@ describe('recordings', () => {
     }
   });
 
+  it('keep the chat with the AI in the same file', async () => {
+    const { origin, directory } = await start();
+    const browser = await signedIn(origin);
+    const id = await orders(browser);
+    const { body } = await browser.fetch(`/api/connections/${id}/recording`, 'POST', { name: 'Chat' });
+    const url = `/api/recordings/${body.id}`;
+    const said = (title: string) => ({
+      at: 1,
+      model: 'm',
+      question: 'Why?',
+      answer: { title, answer: 'A', basedOn: [1], kind: 'none', name: '', content: '' },
+    });
+    // While it is written, when it is finished, and after a file that was cut in the middle of a line.
+    expect((await browser.fetch(`${url}/chat`, 'POST', [said('one'), said('two')])).status).toBe(204);
+    await until(async () => (await lastSeq(browser, id)) > 60);
+    await browser.fetch(`/api/connections/${id}/recording`, 'DELETE');
+    await browser.fetch(`${url}/chat`, 'POST', [said('three')]);
+    const path = join(directory, 'recordings', body.id);
+    writeFileSync(path, readFileSync(path, 'utf8').trimEnd().concat('\n{"seq":99'));
+    await browser.fetch(`${url}/chat`, 'POST', [said('four')]);
+    const chat = await get(browser, `${url}/chat`);
+    expect(chat).toEqual(['one', 'two', 'three', 'four'].map(said));
+
+    // The messages are the same as without it.
+    const [info] = (await get(browser, '/api/recordings')) as RecordingInfo[];
+    const messages = await get(browser, `${url}/messages?limit=1000`);
+    expect(info).toMatchObject({ chat: 4, count: messages.length });
+    const numbers = messages.map((message: { seq: number }) => message.seq);
+    expect(numbers).toEqual(numbers.map((_: number, index: number) => index + 1));
+
+    // It travels with the file.
+    const file = (await browser.fetch(`${url}/file`)).body.replace('{"seq":99\n', '');
+    const added = await browser.fetch('/api/recordings', 'POST', file);
+    expect(await get(browser, `/api/recordings/${added.body.id}/chat`)).toEqual(chat);
+
+    expect((await browser.fetch(`${url}/chat`, 'POST', [{ question: 'x' }])).status).toBe(400);
+    expect((await browser.fetch('/api/recordings/no.session.jsonl/chat', 'POST', [said('x')])).status).toBe(
+      404,
+    );
+  });
+
   it('are not kept on a public server', async () => {
     const { origin, directory } = await start({ SOCKET_TESTER_MODE: 'public' });
     const browser = await signedIn(origin);

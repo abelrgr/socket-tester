@@ -6,6 +6,7 @@ import { createMcpHandler } from '@modelcontextprotocol/server';
 import {
   Connection,
   EngineError,
+  explainAmqp,
   InterceptedSession,
   type Registry,
   SHARED,
@@ -27,6 +28,7 @@ import {
   type ConnectionConfig,
   connectionConfigSchema,
   environmentSchema,
+  exchangeSchema,
   type LoadResult,
   loadOptionsSchema,
   MOCK_FAULTS,
@@ -43,6 +45,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { z } from 'zod';
 import { type Access, BusyError, MIN_PASSWORD_LENGTH, REMEMBER_MS } from './access.ts';
+import { canRelay, isProvider, relay } from './ai-relay.ts';
 import { Attempts } from './attempts.ts';
 import type { Env } from './env.ts';
 import { COOKIE, type Doorman, type Identity } from './identity.ts';
@@ -309,9 +312,27 @@ export function createApp({
       : fail(c, 404, 'NOT_FOUND', 'There is no such key.'),
   );
 
-  app.get('/api/test-servers', async (c) =>
-    c.json(await testServers.list(origin(), c.req.query('wait') !== undefined)),
-  );
+  app.post('/api/ai/:provider', async (c) => {
+    const provider = c.req.param('provider');
+    if (!isProvider(provider)) return fail(c, 404, 'NOT_FOUND', 'There is nothing at this address.');
+    if (c.get('identity').kind === 'key' || !canRelay(c, env.SOCKET_TESTER_MODE === 'public'))
+      return fail(c, 403, 'NOT_HERE', 'Only a page opened on this same computer can do that.');
+    // The reason could have part of the question, so it is not logged.
+    return relay(c, provider).catch(() =>
+      fail(c, 502, 'UNREACHABLE', 'The provider could not be reached from this server.'),
+    );
+  });
+
+  app.get('/api/test-servers', async (c) => c.json(await testServers.list(origin())));
+  app.post('/api/test-servers/billing', async (c) => {
+    const { address } = await readJson(c, z.object({ address: z.url({ protocol: /^amqps?$/ }).max(2_000) }));
+    const started = await testServers.startBilling(address).catch((error) => {
+      throw explainAmqp(error);
+    });
+    return started
+      ? c.body(null, 204)
+      : fail(c, 503, 'SERVER_FULL', 'Too many people are using this test. Try again later.');
+  });
 
   const workspaceOf = (c: Context<HonoEnv>) => workspaces.for(c.get('identity').owner);
   app.get('/api/workspace', (c) => c.json(workspaceOf(c).view()));
@@ -463,6 +484,12 @@ export function createApp({
   app.get('/api/recordings/:id/messages', async (c) => {
     const { after, limit } = parse(rangeSchema, c.req.query());
     return c.json(await recordings.messages(c.req.param('id'), after, limit));
+  });
+  app.get('/api/recordings/:id/chat', async (c) => c.json(await recordings.chat(c.req.param('id'))));
+  app.post('/api/recordings/:id/chat', async (c) => {
+    recordings.addChat(c.req.param('id'), await readJson(c, z.array(exchangeSchema).min(1).max(500)));
+    live.libraryChanged(null);
+    return c.body(null, 204);
   });
   app.get('/api/recordings/:id/file', (c) => {
     const id = c.req.param('id');

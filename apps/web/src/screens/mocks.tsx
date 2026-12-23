@@ -3,13 +3,14 @@ import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.ts';
 import { putMock, useLive } from '../lib/live.ts';
+import { loadPart } from '../lib/load-part.ts';
 import { useSettings } from '../lib/settings.ts';
 import { formatNumber, useText } from '../lib/text.ts';
 import { Button, buttonClass } from '../ui/button.tsx';
 import { CopyButton, Field, Panel, Problem, useAction } from '../ui/controls.tsx';
 import { page, pageTitle } from './connect-tabs.tsx';
 
-const CodeEditor = lazy(() => import('../ui/code-editor.tsx'));
+const CodeEditor = lazy(() => loadPart(() => import('../ui/code-editor.tsx')));
 
 const EXAMPLE = `# The first rule that fits is the one that answers.
 rules:

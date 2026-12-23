@@ -1,5 +1,5 @@
 import type { Server, Socket } from 'socket.io';
-import { everySecond, isBadTurn, readOptions, SLOW_MS } from './options.ts';
+import { readOptions, Trouble } from './options.ts';
 
 const LINES = ['Hi', 'My order is late', 'It is A-7731', 'Thanks', 'Can I change the address?'];
 const ROOM = 'support';
@@ -9,33 +9,28 @@ type Reply = (answer: object) => void;
 export function serveChat(io: Server): void {
   io.on('connection', (socket) => {
     const query = new URLSearchParams(socket.handshake.query as Record<string, string>);
-    const options = readOptions(query);
-    const wait = (run: () => void) => {
-      if (options.fault === 'slow') setTimeout(run, SLOW_MS);
-      else run();
-    };
+    const trouble = new Trouble(readOptions(query));
     let stop: (() => void) | undefined;
 
     socket.on('join', (data: { room?: unknown } | undefined, reply?: Reply) => {
       const room = typeof data?.room === 'string' ? data.room : ROOM;
-      wait(() => {
+      trouble.answer(() => {
         // Each person gets their own room, so two testers never see each other's messages.
         const joined = { room, people: 3 };
         socket.emit('joined', joined);
         answer(reply, { ok: true, ...joined });
-        stop ??= everySecond(options.rate, (count) => talk(socket, room, count, isBadTurn(options, count)));
+        stop ??= trouble.feed((count, isBad) => talk(socket, room, count, isBad));
       });
     });
     socket.on('message', (data: unknown, reply?: Reply) => {
-      wait(() => {
+      trouble.answer(() => {
         socket.emit('message', { user: 'You', message: data });
         answer(reply, { ok: true });
       });
     });
-    const drop =
-      options.fault === 'drop' ? setTimeout(() => socket.conn.close(), options.dropAfterMs) : undefined;
+    const stay = trouble.dropLater(() => socket.conn.close());
     socket.on('disconnect', () => {
-      clearTimeout(drop);
+      stay();
       stop?.();
     });
   });

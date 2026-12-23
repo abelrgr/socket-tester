@@ -134,3 +134,70 @@ test('the test servers say that they are loading', async ({ inside: page, app })
   await expect(page.getByRole('button', { name: 'Start and connect' })).toBeVisible();
   await expect(page.getByText('Loading the test servers…')).toHaveCount(0);
 });
+
+test('several problems can be simulated at once', async ({ inside: page, app }) => {
+  await page.goto(`${app.url}/test-servers`);
+  await page.getByText('Echo', { exact: true }).click();
+  const problems = page.getByRole('group', { name: 'Problems to simulate' });
+  await expect(problems.getByRole('checkbox')).toHaveCount(5);
+  await expect(problems.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  await problems.getByLabel('Repeated messages').check();
+  await problems.getByLabel('Slow replies').focus();
+  await page.keyboard.press('Space');
+  await expect(problems).toContainText('one of every 10 messages arrives twice.');
+  await expect(problems).toContainText('each reply takes 2 s more.');
+  await problems.getByLabel('Broken data').check();
+  await problems.getByLabel('Broken data').uncheck();
+  await page.getByRole('button', { name: 'Start and connect' }).click();
+  await expect(page.getByRole('heading', { name: 'Echo', level: 1 })).toBeVisible();
+  const connections = await page.evaluate(() => fetch('/api/connections').then((answer) => answer.json()));
+  expect(JSON.stringify(connections)).toContain('fault=slow,repeat');
+});
+
+test('the AMQP test explains how to get a server, and says why one does not work', async ({
+  inside: page,
+  app,
+}) => {
+  await page.goto(`${app.url}/test-servers`);
+  await page.getByText('Billing queue', { exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'On your computer' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'CloudAMQP' })).toBeVisible();
+  await expect(page.getByRole('main')).not.toContainText('docker compose');
+  const address = page.getByLabel('Address of your AMQP server');
+  const start = page.getByRole('button', { name: 'Start and connect' });
+  await address.fill('localhost:1');
+  await start.click();
+  await expect(page.getByRole('alert')).toHaveText('Write an address that starts with amqp:// or amqps://');
+  await address.fill('amqp://localhost:1');
+  await start.click();
+  await expect(page.getByRole('alert')).toHaveText('Nothing is listening on that port.');
+  await page.reload();
+  await page.getByText('Billing queue', { exact: true }).click();
+  await expect(address).toHaveValue('amqp://localhost:1');
+  await page.getByRole('button', { name: 'Write it above' }).click();
+  await expect(address).toHaveValue('amqp://localhost:5672');
+  await page.getByRole('link', { name: 'Other ways and problems' }).click();
+  await expect(page.getByRole('heading', { name: 'Get an AMQP server to test with' })).toBeVisible();
+});
+
+test('the AMQP test works with a server of your own', async ({ inside: page, app }) => {
+  const own = process.env.TEST_AMQP_URL ?? '';
+  test.skip(own === '', 'It needs a real RabbitMQ in TEST_AMQP_URL');
+  await page.goto(`${app.url}/test-servers`);
+  await page.getByText('Billing queue', { exact: true }).click();
+  await page.getByLabel('Address of your AMQP server').fill(own.replace('amqp://', 'amqp://guest:guest@'));
+  await page.getByRole('button', { name: 'Start and connect' }).click();
+  await expect(rows(page).filter({ hasText: 'invoice.created' }).first()).toBeVisible({ timeout: 10_000 });
+  // The user and the password are not part of the address on the screen.
+  await expect(page.locator('body')).not.toContainText('guest');
+});
+
+test.describe('on a server open to everyone', () => {
+  test.use({ settings: { SOCKET_TESTER_MODE: 'public' } });
+  test('the AMQP test only offers a server on the internet', async ({ inside: page, app }) => {
+    await page.goto(`${app.url}/test-servers`);
+    await page.getByText('Billing queue', { exact: true }).click();
+    await expect(page.getByRole('link', { name: 'CloudAMQP' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'On your computer' })).toHaveCount(0);
+  });
+});

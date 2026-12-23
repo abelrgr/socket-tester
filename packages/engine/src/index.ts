@@ -1,3 +1,4 @@
+export { type Broker, connectBroker, explainAmqp } from './amqp.ts';
 export { Connection, type ConnectionOptions, DEFAULT_LIMITS, type EngineLimits } from './connection.ts';
 export { EngineError, fromNetworkError } from './failure.ts';
 export { type HttpReply, requestOnce } from './http.ts';

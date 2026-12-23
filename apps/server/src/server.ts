@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { getRequestListener } from '@hono/node-server';
 import {
+  connectBroker,
   DEFAULT_LIMITS,
   type EngineLimits,
   InterceptedSession,
@@ -53,6 +54,8 @@ export async function startServer(env: Env): Promise<RunningServer> {
     key: access.testKey,
     maxClients,
     amqpUrl: env.AMQP_TEST_URL,
+    connectBroker: (address) =>
+      connectBroker(address, policy, { timeoutMs: 10_000, maxPayloadBytes: 1024 * 1024 }),
   });
   let port = env.PORT;
   const origin = () => `http://localhost:${port}`;

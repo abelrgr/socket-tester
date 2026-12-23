@@ -1,7 +1,8 @@
 # Ask the AI
 
 Press **Ask AI** in a session. It can explain an error, write a scenario, make a mock server or draft a message, and you can
-ask anything else about the traffic. The panel keeps the whole conversation of each session until you reload the page.
+ask anything else about the traffic. The panel keeps the whole conversation of each session
+until the session or the tab is closed. To keep it for longer, [save it with the session](recordings.md).
 
 Who answers is chosen in **Settings**, **AI**: the provider, your key and the model.
 
@@ -29,9 +30,23 @@ that cannot chat, such as those for images or voice.
 Nothing is chosen for you: AI starts when you press **Save**. To change the provider or the model later, choose another one
 and save again. Until then the one you had stays in use. With a new key you choose the model again.
 
-The key stays in the memory of the tab. It goes from there straight to the provider, and the server of Socket Tester never
-sees it. On the page you only see asterisks and its last four characters. When you close or reload the tab, it is gone. You
-can have one key for each provider, and change between them.
+The key stays in the tab where you wrote it, and goes from there straight to the provider. On the page you only see
+asterisks and its last four characters. Reloading the page keeps the key and the model. Closing the tab, signing out or
+**Remove key** forgets it, and another tab asks for its own. If you tell the browser to open a closed tab again, the key can
+come back with it. You can have one key for each provider, and change between them.
+
+### When an answer is cut
+
+The browser cuts what it is receiving each time a network of the computer changes, and Docker changes them whenever a
+project starts or stops. Socket Tester then asks again by itself, up to two times. The provider may also bill the part that
+was lost.
+
+- **If you open Socket Tester on the computer where it runs**, with an address such as `localhost` or `127.0.0.1`, it asks
+  again through its own server, which does not suffer those cuts. The question and the key go through it on their way to the
+  provider. It does not keep them or write them in its log, and it can only send them to the providers of the table above.
+- **If you open it from another computer**, it asks again from the browser, and your key never reaches that server.
+
+`localhost` can also be a tunnel to another computer, for example one made with SSH. In that case the server is there.
 
 What a provider keeps of your questions depends on its terms. Anthropic, for example, keeps what is sent to Claude Opus 5.6
 for 30 days. When a Claude model declines a question, Anthropic can pass it to another of its models, at the price of that

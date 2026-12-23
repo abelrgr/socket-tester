@@ -1,23 +1,29 @@
-export type Fault = 'none' | 'drop' | 'slow' | 'bad';
+const FAULTS = ['drop', 'slow', 'bad', 'silent', 'repeat'] as const;
+export type Fault = (typeof FAULTS)[number];
 
 export interface TestOptions {
   /** Messages per second. One, unless the address asks for more, so a person can read them. */
   rate: number;
-  fault: Fault;
+  /** In the address, separated by commas: `fault=slow,drop`. */
+  faults: ReadonlySet<Fault>;
   dropAfterMs: number;
+  silentAfterMs: number;
 }
 
-const FAULTS: readonly string[] = ['none', 'drop', 'slow', 'bad'];
-export const SLOW_MS = 2_000;
+const SLOW_MS = 2_000;
 /** With broken data on, one of every this many messages is wrong. */
 const BAD_EVERY = 20;
+const REPEAT_EVERY = 10;
+const SILENCE_MS = 10_000;
 
 export function readOptions(query: URLSearchParams): TestOptions {
-  const fault = query.get('fault') ?? 'none';
+  const asked = query.getAll('fault').join().split(',');
   return {
     rate: clamp(query.get('rate'), 1, 1_000, 1),
-    fault: FAULTS.includes(fault) ? (fault as Fault) : 'none',
+    faults: new Set(FAULTS.filter((fault) => asked.includes(fault))),
     dropAfterMs: clamp(query.get('dropAfterMs'), 100, 600_000, 30_000),
+    // Before the cut, so with both on it goes quiet first and then falls, like a network that dies.
+    silentAfterMs: clamp(query.get('silentAfterMs'), 100, 600_000, 20_000),
   };
 }
 
@@ -45,6 +51,65 @@ export function everySecond(rate: number, run: (count: number) => void): () => v
   return () => clearInterval(timer);
 }
 
-export function isBadTurn(options: TestOptions, count: number): boolean {
-  return options.fault === 'bad' && count % BAD_EVERY === 0;
+/** The problems of one connection. Any of them can be on at the same time. */
+export class Trouble {
+  readonly #options: TestOptions;
+  readonly #start = performance.now();
+
+  constructor(options: TestOptions) {
+    this.#options = options;
+  }
+
+  isBad(count: number): boolean {
+    return this.#options.faults.has('bad') && count % BAD_EVERY === 0;
+  }
+
+  /** How many times a message is sent. */
+  times(count: number): number {
+    return this.#options.faults.has('repeat') && count % REPEAT_EVERY === 0 ? 2 : 1;
+  }
+
+  /** The connection stays open, but nothing comes out, and what had to be sent is lost. */
+  get isSilent(): boolean {
+    const { faults, silentAfterMs } = this.#options;
+    if (!faults.has('silent')) return false;
+    return (performance.now() - this.#start) % (silentAfterMs + SILENCE_MS) >= silentAfterMs;
+  }
+
+  /** For what answers to the client. */
+  answer(run: () => void): void {
+    const send = () => {
+      if (!this.isSilent) run();
+    };
+    if (this.#options.faults.has('slow')) setTimeout(send, SLOW_MS);
+    else send();
+  }
+
+  /** For what the server sends by itself, until the returned function is called. */
+  feed(send: (count: number, isBad: boolean) => void): () => void {
+    return everySecond(this.#options.rate, (count) => {
+      if (this.isSilent) return;
+      for (let time = 0; time < this.times(count); time++) send(count, this.isBad(count));
+    });
+  }
+
+  /** The same, for the servers that start by themselves. There, being slow is starting late. */
+  lateFeed(send: (count: number, isBad: boolean) => void): () => void {
+    if (!this.#options.faults.has('slow')) return this.feed(send);
+    let stop = () => {};
+    const timer = setTimeout(() => {
+      stop = this.feed(send);
+    }, SLOW_MS);
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
+  }
+
+  /** Cuts the connection after a while. The returned function forgets about it. */
+  dropLater(cut: () => void): () => void {
+    if (!this.#options.faults.has('drop')) return () => {};
+    const timer = setTimeout(cut, this.#options.dropAfterMs);
+    return () => clearTimeout(timer);
+  }
 }

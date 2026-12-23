@@ -28,7 +28,8 @@ Saved connections, variables and the password are in the volume called `data`. T
 
 ## The AMQP test server
 
-It needs RabbitMQ, which is optional. This starts it next to the app:
+Each person can use [an AMQP server of their own](amqp-server.md) for this test. If you want to give one to everyone who
+uses this Socket Tester, start RabbitMQ next to the app:
 
 ```bash
 docker compose --profile brokers up -d

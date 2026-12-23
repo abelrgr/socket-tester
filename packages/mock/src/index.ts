@@ -5,18 +5,21 @@ import type { ConnectionConfigInput, Outgoing, Protocol } from '@socket-tester/s
 import { Server as Engine } from 'engine.io';
 import { Server as SocketIo } from 'socket.io';
 import { createWebSocketStream, type WebSocket, WebSocketServer } from 'ws';
-import { BILLING_EXCHANGE, Billing } from './billing.ts';
+import { BILLING_EXCHANGE, Billing, type BillingOptions } from './billing.ts';
 import { serveChat } from './chat.ts';
 import { serveEcho } from './echo.ts';
 import { serveEvents } from './events.ts';
 import { readingEverything, serveGreenhouse } from './greenhouse.ts';
-import { readOptions, type TestOptions } from './options.ts';
+import { readOptions, type TestOptions, Trouble } from './options.ts';
 import { serveOrders } from './orders.ts';
 
 export { readingEverything };
 export const TEST_PREFIX = '/test/';
 const EVENTS_PATH = `${TEST_PREFIX}events`;
 const CHAT_PATH = `${TEST_PREFIX}socket.io`;
+/** Long enough to come back after a cut, and short enough not to use up a free plan. */
+const IDLE_MS = 60_000;
+const MAX_BROKERS = 50;
 const MAX_PAYLOAD_BYTES = 10 * 1024 * 1024;
 
 export interface TestServerInfo {
@@ -26,7 +29,7 @@ export interface TestServerInfo {
   about: string;
   /** False when it needs something that is not running. */
   available: boolean;
-  /** Ready to connect with. Add `rate` and `fault` to its address to change how it behaves. */
+  /** Ready to connect with. Add `rate` and `fault` (one or several, with commas) to its address to change how it behaves. */
   config: ConnectionConfigInput;
   examples: Outgoing[];
 }
@@ -35,8 +38,9 @@ export interface TestServersOptions {
   /** Has to be in the address, because these servers are reachable without the password. */
   key: string;
   maxClients: number;
-  /** RabbitMQ for the AMQP test. Empty when there is none. */
+  /** RabbitMQ for the AMQP test. Empty when there is none, and then each person uses their own. */
   amqpUrl: string;
+  connectBroker: (address: string) => ReturnType<BillingOptions['connect']>;
 }
 
 const HANDLERS: Record<string, (socket: WebSocket, options: TestOptions) => void> = {
@@ -72,16 +76,33 @@ export class TestServers {
   readonly #chat = new SocketIo({ serveClient: false });
   readonly #streams = new Set<ServerResponse>();
   readonly #billing: Billing;
+  /** The ones of people, by address. */
+  readonly #brokers = new Map<string, Billing>();
 
   constructor(options: TestServersOptions) {
     this.#options = options;
-    this.#billing = new Billing(options.amqpUrl);
+    this.#billing = new Billing({ connect: () => options.connectBroker(options.amqpUrl) });
     this.#chat.bind(this.#engine);
     serveChat(this.#chat);
   }
 
-  /** With `wait` it makes sure that RabbitMQ is not there before saying so, which can take seconds. */
-  async list(origin: string, wait = false): Promise<TestServerInfo[]> {
+  /** Sends invoices to the broker of a person while somebody listens to them. False when there is no room for more. */
+  async startBilling(address: string): Promise<boolean> {
+    let billing = this.#brokers.get(address);
+    if (!billing) {
+      if (this.#brokers.size >= MAX_BROKERS) return false;
+      billing = new Billing({
+        connect: () => this.#options.connectBroker(address),
+        idleMs: IDLE_MS,
+        onStop: () => this.#brokers.delete(address),
+      });
+      this.#brokers.set(address, billing);
+    }
+    await billing.start();
+    return true;
+  }
+
+  async list(origin: string): Promise<TestServerInfo[]> {
     const { amqpUrl } = this.#options;
     const ws = origin.replace(/^http/, 'ws');
     const key = `key=${this.#options.key}`;
@@ -152,8 +173,8 @@ export class TestServers {
         id: 'billing',
         name: 'Billing queue',
         protocol: 'amqp',
-        about: 'Invoices, some of them failed. It needs RabbitMQ',
-        available: amqpUrl !== '' && (await (wait ? this.#billing.isReady() : this.#billing.isReadySoon())),
+        about: 'Invoices, some of them failed',
+        available: amqpUrl !== '' && (await this.#billing.isReadySoon()),
         config: {
           protocol: 'amqp',
           url: amqpUrl || 'amqp://localhost',
@@ -203,10 +224,10 @@ export class TestServers {
         // Without a listener an error here would stop the whole server.
         client.on('error', () => client.terminate());
         const options = readOptions(url.searchParams);
-        if (options.fault === 'drop') {
-          const timer = setTimeout(() => client.terminate(), options.dropAfterMs);
-          client.on('close', () => clearTimeout(timer));
-        }
+        client.on(
+          'close',
+          new Trouble(options).dropLater(() => client.terminate()),
+        );
         handler(client, options);
       });
     }
@@ -219,6 +240,7 @@ export class TestServers {
     this.#engine.close();
     for (const stream of this.#streams) stream.destroy();
     this.#billing.close();
+    for (const billing of [...this.#brokers.values()]) billing.close();
   }
 
   #hasKey(url: URL): boolean {

@@ -33,7 +33,7 @@ const chunkSchema = z.object({
 export async function askCompatible(
   provider: AiProvider,
   key: string,
-  { model, prompt, signal, onProgress }: Options,
+  { model, prompt, signal, onProgress, fetch: way }: Options,
 ): Promise<Reply> {
   const body = {
     model,
@@ -45,7 +45,7 @@ export async function askCompatible(
   };
   const extras = { response_format: { type: 'json_object' }, stream_options: { include_usage: true } };
   const post = (content: object) =>
-    call(provider, '/chat/completions', key, { method: 'POST', signal, body: JSON.stringify(content) });
+    call(provider, '/chat/completions', key, { method: 'POST', signal, body: JSON.stringify(content) }, way);
 
   let response = await post({ ...body, ...extras });
   // Some models do not know the extras. The instructions already ask for JSON, so they are not essential.
@@ -128,9 +128,15 @@ export async function listCompatible(provider: AiProvider, key: string): Promise
     .map(({ id, name }) => ({ id, name }));
 }
 
-async function call(provider: AiProvider, path: string, key: string, init: RequestInit = {}) {
+async function call(
+  provider: AiProvider,
+  path: string,
+  key: string,
+  init: RequestInit = {},
+  way: typeof fetch = fetch,
+) {
   try {
-    return await fetch(AI_PROVIDERS[provider].api + path, {
+    return await way(AI_PROVIDERS[provider].api + path, {
       ...init,
       headers: {
         authorization: `Bearer ${key}`,

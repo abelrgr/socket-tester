@@ -128,12 +128,29 @@ test('the AI answers with the key of the person, and the server never sees it', 
   await expect(editor(page)).toContainText('logout');
   await expect(rows(page).filter({ hasText: 'logout' })).toHaveCount(0);
   expect(seen.join('\n')).not.toContain(KEY);
-  expect(
-    await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }])),
-  ).not.toContain('sk-ant');
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain('sk-ant');
+
+  // Reloading keeps the key and the model, so it can be asked right away.
   await page.reload();
   await page.getByRole('button', { name: 'Ask AI' }).click();
-  await expect(panel.getByText('AI is not set up yet')).toBeVisible();
+  await expect(panel.getByText('Claude Opus 5.6')).toBeVisible();
+  await expect(panel.getByText('The server repeats the login')).toHaveCount(1);
+  await panel.getByRole('button', { name: 'Draft message' }).click();
+  await expect(panel.getByText('The server repeats the login')).toHaveCount(2);
+  expect(asked).toHaveLength(2);
+  expect(asked[1]?.key).toBe(`Bearer ${KEY}`);
+
+  // Another tab does not have it, and signing out forgets it.
+  const other = await page.context().newPage();
+  await other.goto(`${app.url}/new?settings=ai`);
+  await expect(other.getByLabel('Your Anthropic API key')).toHaveValue('');
+  await other.close();
+  await page.goto(`${app.url}/new?settings=access`);
+  await page.getByRole('button', { name: 'Sign out' }).first().click();
+  await expect(page.getByLabel('Password')).toBeVisible();
+  const left = await page.evaluate(() => JSON.stringify({ ...sessionStorage }));
+  expect(left).not.toContain('sk-ant');
+  expect(left).not.toContain('repeats the login');
 });
 
 test('the AI writes a mock, and says it plainly when the key is wrong', async ({ inside: page, app }) => {
@@ -152,6 +169,9 @@ test('the AI writes a mock, and says it plainly when the key is wrong', async ({
   await expect(panel.getByRole('alert')).toHaveText(
     'The provider does not accept this key. Check it and add it again.',
   );
+  // The question stays, to repeat it.
+  await expect(panel.getByRole('region', { name: 'Conversation' }).getByText('Build mock')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Ask again' })).toBeVisible();
   await page.unroute('https://api.anthropic.com/v1/messages**');
   await answerWith(page, {
     title: 'One rule',
@@ -161,7 +181,7 @@ test('the AI writes a mock, and says it plainly when the key is wrong', async ({
     name: 'From AI',
     content: 'rules:\n  - when: { type: ping }\n    reply: { type: pong }\n',
   });
-  await panel.getByRole('button', { name: 'Build mock' }).click();
+  await panel.getByRole('button', { name: 'Ask again' }).click();
   await panel.getByRole('button', { name: 'Create mock' }).click();
   await expect(page.getByRole('heading', { name: 'From AI', level: 1 })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Rules' }).getByRole('listitem')).toHaveCount(1);
@@ -307,9 +327,7 @@ test('another provider: its key, its models and its answer', async ({ inside: pa
   await expect(panel.getByText('All good')).toHaveCount(2);
   expect(asked).toHaveLength(2);
   expect(asked[0]).toMatchObject({ model: 'gpt-secret', stream: true });
-  expect(
-    await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }])),
-  ).not.toContain('sk-proj');
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain('sk-proj');
 
   await panel.getByRole('link', { name: 'Change in Settings' }).click();
   await expect(settings.getByText('2,000 tokens used', { exact: false })).toBeVisible();
@@ -339,4 +357,114 @@ test('a long conversation scrolls alone, and the question stays in place', async
   await expect(panel.getByText('Long').last()).toBeInViewport();
   await expect(panel.getByLabel('Your question')).toBeInViewport();
   expect(await panel.evaluate((one) => one.scrollHeight - one.clientHeight)).toBe(0);
+});
+
+test('an answer that the browser cuts continues through this same computer', async ({
+  inside: page,
+  app,
+}) => {
+  await startTestServer(page, app, 'Echo');
+  await page.getByRole('button', { name: 'Ask AI' }).click();
+  await useClaudeKey(page);
+  await page.route('https://api.anthropic.com/v1/messages**', (route) => route.abort('connectionfailed'));
+  const passed: (string | undefined)[] = [];
+  await page.route('**/api/ai/claude', async (route) => {
+    passed.push(route.request().headers()['x-ai-key']);
+    const text = JSON.stringify({
+      title: 'Done',
+      answer: 'Yes.',
+      basedOn: [],
+      kind: 'none',
+      name: '',
+      content: '',
+    });
+    const usage = { input_tokens: 1, output_tokens: 1 };
+    const message = {
+      id: 'm',
+      type: 'message',
+      role: 'assistant',
+      model: 'claude-opus-5-6',
+      content: [],
+      stop_reason: null,
+      stop_sequence: null,
+      usage,
+    };
+    const events = [
+      { type: 'message_start', message },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage },
+      { type: 'message_stop' },
+    ];
+    await route.fulfill({
+      headers: { 'content-type': 'text/event-stream', 'x-ai-relayed': '1' },
+      body: events.map((one) => `event: ${one.type}\ndata: ${JSON.stringify(one)}\n\n`).join(''),
+    });
+  });
+  const panel = page.getByRole('complementary', { name: 'AI assistant' });
+  await panel.getByRole('button', { name: 'Explain error' }).click();
+  await expect(panel.getByText('Done')).toBeVisible({ timeout: 15_000 });
+  expect(passed).toEqual([expect.stringMatching(/^Bearer sk-ant-/)]);
+});
+
+test('the chat is kept with its session: after a reload, in a recording and when saved alone', async ({
+  inside: page,
+  app,
+}) => {
+  await startTestServer(page, app, 'Orders feed');
+  await expect(rows(page).nth(3)).toBeVisible();
+  await page.getByRole('button', { name: 'Ask AI' }).click();
+  await useClaudeKey(page);
+  const panel = page.getByRole('complementary', { name: 'AI assistant' });
+  const say = async (title: string) => {
+    await page.unroute('https://api.anthropic.com/v1/messages**');
+    await answerWith(page, { title, answer: 'Yes.', basedOn: [2], kind: 'none', name: '', content: '' });
+    await panel.getByRole('button', { name: 'Explain error' }).click();
+    await expect(panel.getByText(title)).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Explain error' })).toBeEnabled();
+  };
+  await say('First answer');
+  await page.reload();
+  await page.getByRole('button', { name: 'Ask AI' }).click();
+  await expect(panel.getByText('First answer')).toBeVisible();
+
+  // Recording takes what was said before, and what is said while it goes on.
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  await expect(panel.getByText('This chat is saved with the recording.')).toBeVisible();
+  await say('Second answer');
+  await page.getByRole('button', { name: 'Stop recording' }).click();
+  await panel.getByRole('link', { name: 'Open the recording' }).click();
+  await expect(page.getByRole('button', { name: 'Make a scenario' })).toBeVisible();
+  await expect(panel.getByText('First answer')).toBeVisible();
+  await expect(panel.getByText('Second answer')).toBeVisible();
+  await panel.getByRole('button', { name: 'Message 2' }).first().click();
+  await expect(page.getByRole('heading', { name: 'subscribe' })).toBeVisible();
+  // It goes on in the recording.
+  await say('Third answer');
+  const kept = await page.evaluate(async () => {
+    const [one] = await (await fetch('/api/recordings')).json();
+    return { chat: one.chat, all: await (await fetch(`/api/recordings/${one.id}/chat`)).json() };
+  });
+  expect(kept.chat).toBe(3);
+  expect(kept.all.map((one: { answer: { title: string } }) => one.answer.title)).toEqual([
+    'First answer',
+    'Second answer',
+    'Third answer',
+  ]);
+  expect(JSON.stringify(kept)).not.toContain('sk-ant');
+
+  // In one step, without recording. And it can be read without a key.
+  await page.goBack();
+  await page.getByRole('button', { name: 'Ask AI' }).click();
+  await say('Fourth answer');
+  await panel.getByRole('button', { name: 'Save the session with this chat' }).click();
+  await panel.getByRole('link', { name: 'Open the recording' }).click();
+  await expect(panel.getByText('Fourth answer')).toBeVisible();
+  const url = page.url();
+  const other = await page.context().newPage();
+  await other.goto(url);
+  await expect(other.getByText('Fourth answer')).toBeVisible();
+  await expect(other.getByRole('link', { name: 'Set up AI to go on' })).toBeVisible();
+  await expect(other.getByRole('grid', { name: 'Messages' }).getByRole('row').nth(3)).toBeVisible();
 });

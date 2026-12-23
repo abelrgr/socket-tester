@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 export interface AiProviderInfo {
   /** For the list. */
   name: string;
@@ -62,3 +64,27 @@ export const AI_PROVIDERS = {
 } as const satisfies Record<string, AiProviderInfo>;
 
 export type AiProvider = keyof typeof AI_PROVIDERS;
+
+/** On the answers that our server passed on, to tell them apart from its own. */
+export const AI_RELAYED = 'x-ai-relayed';
+
+/** The name in the address bar when the server runs on the same computer as the browser. */
+export const isThisComputer = (hostname: string) =>
+  /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|\[::1\])$/.test(hostname);
+
+/** One question to the AI and what it answered, as it is kept with a recording. */
+export const exchangeSchema = z.object({
+  at: z.number(),
+  /** The name of the model that answered. */
+  model: z.string().max(200),
+  question: z.string().max(50_000),
+  answer: z.object({
+    title: z.string().max(10_000),
+    answer: z.string().max(200_000),
+    basedOn: z.array(z.number()).max(1_000),
+    kind: z.enum(['none', 'report', 'scenario', 'mock', 'message']),
+    name: z.string().max(10_000),
+    content: z.string().max(500_000),
+  }),
+});
+export type Exchange = z.output<typeof exchangeSchema>;

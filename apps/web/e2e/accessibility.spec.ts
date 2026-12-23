@@ -33,6 +33,7 @@ async function visit(page: Page, app: App, look: (name: string) => Promise<void>
   await page.getByRole('button', { name: 'Stop recording' }).click();
   await page.getByRole('navigation', { name: 'Recordings' }).getByRole('link').click();
   await expect(rows(page).nth(5)).toBeVisible();
+  await expect(page.getByText('This chat is saved with the recording.')).toBeVisible();
   await look('recording');
   await page.getByRole('button', { name: 'Make a scenario' }).click();
   await page.getByRole('button', { name: 'Run', exact: true }).click();
@@ -57,6 +58,13 @@ async function visit(page: Page, app: App, look: (name: string) => Promise<void>
   await page.getByRole('button', { name: 'Make the address' }).click();
   await expect(page.getByText('Waiting for your app')).toBeVisible();
   await look('my app');
+  await page.goto(`${app.url}/test-servers`);
+  await page.getByLabel('Drop every 30 s').check();
+  await page.getByLabel('Silences of 10 s').check();
+  await look('problems');
+  await page.getByText('Billing queue', { exact: true }).click();
+  await expect(page.getByLabel('Address of your AMQP server')).toBeVisible();
+  await look('AMQP server');
   for (const path of [
     '/new',
     '/test-servers',

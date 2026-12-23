@@ -1,5 +1,5 @@
 import type { WebSocket } from 'ws';
-import { everySecond, isBadTurn, SLOW_MS, type TestOptions } from './options.ts';
+import { type TestOptions, Trouble } from './options.ts';
 
 const STATUSES = ['created', 'paid', 'packed', 'shipped'];
 /** The feed has a real mistake in it, so there is something to find: the total as text. */
@@ -7,14 +7,12 @@ const WRONG_TOTAL_EVERY = 25;
 const MAX_QUEUED_BYTES = 1024 * 1024;
 
 export function serveOrders(socket: WebSocket, options: TestOptions): void {
+  const trouble = new Trouble(options);
   let stop: (() => void) | undefined;
-  const reply = (body: object) => {
-    const send = () => {
+  const reply = (body: object) =>
+    trouble.answer(() => {
       if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(body));
-    };
-    if (options.fault === 'slow') setTimeout(send, SLOW_MS);
-    else send();
-  };
+    });
 
   socket.on('message', (data) => {
     let request: { type?: unknown; id?: unknown; order?: unknown };
@@ -29,10 +27,10 @@ export function serveOrders(socket: WebSocket, options: TestOptions): void {
     switch (request.type) {
       case 'subscribe':
         reply({ type: 'subscribed', ...id, channel: 'orders' });
-        stop ??= everySecond(options.rate, (count) => {
+        stop ??= trouble.feed((count, isBad) => {
           if (socket.readyState !== socket.OPEN || socket.bufferedAmount > MAX_QUEUED_BYTES) return;
           const text = JSON.stringify(orderEvent(count));
-          socket.send(isBadTurn(options, count) ? text.slice(0, text.length / 2) : text);
+          socket.send(isBad ? text.slice(0, text.length / 2) : text);
         });
         break;
       case 'unsubscribe':

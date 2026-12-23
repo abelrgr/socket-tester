@@ -2,8 +2,10 @@ import { AI_PROVIDERS, type AiProvider } from '@socket-tester/schema';
 import { useCallback, useEffect, useState } from 'react';
 import type { Model } from '../ai/ask.ts';
 import { ModelList } from '../ai/model-list.tsx';
+import { canRelay } from '../ai/relay.ts';
 import { maskKey } from '../ai/secrets.ts';
 import { addKey, removeKey, useAccounts, useAiModel } from '../ai/state.ts';
+import { loadPart } from '../lib/load-part.ts';
 import { change, type Settings, useSettings } from '../lib/settings.ts';
 import { formatNumber, useText } from '../lib/text.ts';
 import { Button } from '../ui/button.tsx';
@@ -158,7 +160,7 @@ function KeyForm({ provider, onAdded }: { provider: AiProvider; onAdded: () => v
   // The list of models is asked with the key, so a wrong one is seen here and not in the first question.
   const add = useAction(async () => {
     const key = text.trim();
-    const { listModels } = await import('../ai/ask.ts');
+    const { listModels } = await loadPart(() => import('../ai/ask.ts'));
     const models = await listModels(provider, key);
     onAdded();
     addKey(provider, key, models);
@@ -188,10 +190,15 @@ function KeyForm({ provider, onAdded }: { provider: AiProvider; onAdded: () => v
       </div>
       <Problem text={add.error} />
       <span className="text-sm text-mute">
-        {t(
-          'It goes from this tab straight to {company} and never reaches this server. Closing or reloading the tab forgets it. Usage is billed to your {company} account.',
-          { company },
-        )}
+        {canRelay()
+          ? t(
+              'It goes from this tab straight to {company}. If the browser cuts an answer, it goes through Socket Tester on this same computer, which does not keep it. Closing the tab or signing out forgets it. Usage is billed to your {company} account.',
+              { company },
+            )
+          : t(
+              'It goes from this tab straight to {company} and never reaches this server. Closing the tab or signing out forgets it. Usage is billed to your {company} account.',
+              { company },
+            )}
       </span>
       <a href={keys} target="_blank" rel="noreferrer" className="self-start text-received underline">
         {t('Get a key')}
@@ -240,7 +247,7 @@ function LocalModels({
   const [models, setModels] = useState(NO_MODELS);
   const load = useAction(async () => {
     setModels(NO_MODELS);
-    const { listLocal } = await import('../ai/local.ts');
+    const { listLocal } = await loadPart(() => import('../ai/local.ts'));
     setModels(await listLocal(address));
   });
   const { start } = load;

@@ -23,3 +23,5 @@ Choose what to listen to:
 
 To send, write the exchange and the routing key. With no exchange, the message goes to the queue with that name. If no
 queue wants it, a line in the session tells you.
+
+If you do not have a broker to try it with, [get one for free](amqp-server.md).

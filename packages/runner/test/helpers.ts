@@ -23,7 +23,12 @@ export function open(config: ConnectionConfigInput): Connection {
 
 /** The test servers of the app: orders, echo, chat and greenhouse. */
 export async function testServers() {
-  const servers = new TestServers({ key: 'k', maxClients: 100, amqpUrl: '' });
+  const servers = new TestServers({
+    key: 'k',
+    maxClients: 100,
+    amqpUrl: '',
+    connectBroker: () => Promise.reject(new Error('no broker')),
+  });
   const server = createServer((request, response) => servers.handleRequest(request, response));
   server.on('upgrade', (request, socket, head) => servers.handleUpgrade(request, socket, head));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
