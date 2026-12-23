@@ -76,3 +76,10 @@ export function nameOf(config: Pick<ConnectionConfigInput, 'name' | 'url'>): str
 
 /** The address without what comes after `?`, which often has a key in it. */
 export const shortAddress = (url: string) => url.replace(/\?.*/, '');
+
+/**
+ * The address of a test server for another program. The app connects to it by an inner name, `localhost` and its own
+ * port, that from the outside is somewhere else. What people have in the address bar is what works for them.
+ */
+export const fromOutside = (address: string, origin: string) =>
+  address.replace(/^http:\/\/[^/]+/, origin).replace(/^ws:\/\/[^/]+/, origin.replace(/^http/, 'ws'));

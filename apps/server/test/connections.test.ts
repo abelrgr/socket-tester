@@ -255,6 +255,16 @@ describe('test servers', () => {
     }
   });
 
+  it('the events can be used from another website, and through a proxy', async () => {
+    const { origin } = await start();
+    const { config } = await testServer(await signedIn(origin), 'events');
+    const stop = new AbortController();
+    const { headers } = await fetch(config.url, { signal: stop.signal });
+    expect(headers.get('access-control-allow-origin')).toBe('*');
+    expect(headers.get('x-accel-buffering')).toBe('no');
+    stop.abort();
+  });
+
   it('every server can have several problems at once', async () => {
     const { origin } = await start();
     const browser = await signedIn(origin);

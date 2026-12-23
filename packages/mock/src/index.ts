@@ -72,7 +72,11 @@ const publish = (message: Partial<Extract<Outgoing, { kind: 'publish' }>>): Outg
 export class TestServers {
   readonly #options: TestServersOptions;
   readonly #sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
-  readonly #engine = new Engine({ maxHttpBufferSize: MAX_PAYLOAD_BYTES });
+  readonly #engine = new Engine({
+    maxHttpBufferSize: MAX_PAYLOAD_BYTES,
+    // The same as in the events: the address is made to be used from other pages.
+    cors: { origin: '*' },
+  });
   readonly #chat = new SocketIo({ serveClient: false });
   readonly #streams = new Set<ServerResponse>();
   readonly #billing: Billing;

@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { api, type TestServer } from '../lib/api.ts';
 import { put, useLive } from '../lib/live.ts';
-import { PROTOCOLS, shortAddress } from '../lib/protocols.ts';
+import { fromOutside, PROTOCOLS, shortAddress } from '../lib/protocols.ts';
 import { useText } from '../lib/text.ts';
 import { Button } from '../ui/button.tsx';
 import { Choice, Choices, CopyButton, Field, Loading, Panel, Problem, useAction } from '../ui/controls.tsx';
@@ -101,7 +101,7 @@ export function TestServers() {
               <h2 className="m-0 text-lg font-semibold">{server.name}</h2>
               {server.available && (
                 <p className="m-0 font-mono text-sm [overflow-wrap:anywhere] text-mute">
-                  {shortAddress(server.config.url)}
+                  {shortAddress(fromOutside(server.config.url, location.origin))}
                 </p>
               )}
             </div>
@@ -149,7 +149,10 @@ export function TestServers() {
                   >
                     {t('Start and connect')}
                   </Button>
-                  <CopyButton text={address} label={t('Copy the address for your app')} />
+                  <CopyButton
+                    text={fromOutside(address, location.origin)}
+                    label={t('Copy the address for your app')}
+                  />
                 </div>
                 <Problem text={start.error} />
               </>

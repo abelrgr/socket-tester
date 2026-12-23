@@ -8,7 +8,14 @@ const MAX_QUEUED_BYTES = 1024 * 1024;
 export function serveEvents(request: IncomingMessage, response: ServerResponse, options: TestOptions): void {
   const last = Number(request.headers['last-event-id'] ?? 0);
   const first = Number.isSafeInteger(last) && last > 0 ? last : 0;
-  response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+  response.writeHead(200, {
+    'content-type': 'text/event-stream',
+    'cache-control': 'no-store',
+    // Nginx keeps what is small until it has more, and then the events would not arrive.
+    'x-accel-buffering': 'no',
+    // For a page of another website. Whoever has the address can use it, and it has nothing of anybody.
+    'access-control-allow-origin': '*',
+  });
   response.write('retry: 1000\n\n');
   const trouble = new Trouble(options);
   const stop = trouble.lateFeed((count, isBad) => {

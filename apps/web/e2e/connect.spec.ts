@@ -135,6 +135,47 @@ test('the test servers say that they are loading', async ({ inside: page, app })
   await expect(page.getByText('Loading the test servers…')).toHaveCount(0);
 });
 
+test('the address for another app works from another website', async ({ inside: page, app, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const addressOf = async (name: string) => {
+    await page.goto(`${app.url}/test-servers`);
+    await page.getByText(name, { exact: true }).first().click();
+    await page.getByRole('button', { name: 'Copy the address for your app' }).click();
+    await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+    return page.evaluate(() => navigator.clipboard.readText());
+  };
+  // The one of the address bar, and not the inner name of the server.
+  await page.goto(app.url.replace('localhost', '127.0.0.1'));
+  const [orders, events] = [await addressOf('Orders feed'), await addressOf('Notifications')];
+  expect(orders).toContain(`${app.url.replace('http', 'ws')}/test/orders?key=`);
+  const website = createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/html' }).end('<title>Another website</title>');
+  });
+  await new Promise<void>((resolve) => website.listen(0, '127.0.0.1', resolve));
+  const other = await context.newPage();
+  await other.goto(`http://127.0.0.1:${(website.address() as AddressInfo).port}/`);
+  const heard = await other.evaluate(
+    ([orders, events]) =>
+      Promise.all([
+        new Promise((resolve, reject) => {
+          const socket = new WebSocket(orders ?? '');
+          socket.onopen = () => socket.send('{"type":"ping","id":"1"}');
+          socket.onmessage = ({ data }) => resolve(data);
+          socket.onerror = () => reject(new Error('WebSocket'));
+        }),
+        new Promise((resolve, reject) => {
+          const source = new EventSource(events ?? '');
+          for (const kind of ['payment.received', 'order.shipped', 'stock.low', 'message'])
+            source.addEventListener(kind, () => resolve(kind));
+          source.onerror = () => reject(new Error('SSE'));
+        }),
+      ]),
+    [orders, events],
+  );
+  expect(heard[0]).toBe('{"type":"pong","id":"1"}');
+  website.close();
+});
+
 test('several problems can be simulated at once', async ({ inside: page, app }) => {
   await page.goto(`${app.url}/test-servers`);
   await page.getByText('Echo', { exact: true }).click();
