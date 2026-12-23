@@ -8,6 +8,10 @@ Socket Tester is an app that you open in your browser. It connects to servers th
 WebSocket, Socket.IO, SSE, MQTT or AMQP, and lets you read, send, record and check those messages. It is free, and it runs
 on your own computer or server. You can see it at [abelrgr.github.io/socket-tester](https://abelrgr.github.io/socket-tester/).
 
+**Try it now, without installing anything: [socket-tester.abelgalloruiz.me](https://socket-tester.abelgalloruiz.me).** That
+copy is open to everyone. It does not reach your own computer or private networks, and it does not keep your sessions. For
+your own servers and real passwords, [install it](#install-it).
+
 ![A session with the difference between two messages](site/images/session.png)
 
 In the picture, 75 messages of the same kind look right in the list. The comparison shows the mistake: the total was a
