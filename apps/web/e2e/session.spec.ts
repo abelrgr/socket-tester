@@ -122,7 +122,7 @@ test('notifications: only receives', async ({ inside: page, app }) => {
   await expect(page.getByText('SSE only receives. There is nothing to send.')).toBeVisible();
 });
 
-test('stays fast with 1,000 messages per second', async ({ inside: page, app }) => {
+test('stays fast with 1,000 messages per second', { tag: '@alone' }, async ({ inside: page, app }) => {
   await startTestServer(page, app, 'Orders feed', '1,000');
   await page.waitForTimeout(3_000);
   const frames = await page.evaluate(

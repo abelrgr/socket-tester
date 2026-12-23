@@ -14,4 +14,9 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   outputDir: 'node_modules/.cache/playwright',
+  // What measures time runs alone, when the others finished. Next to them it would measure how busy the computer is.
+  projects: [
+    { name: 'walks', grepInvert: /@alone/ },
+    { name: 'alone', grep: /@alone/, dependencies: ['walks'] },
+  ],
 });
