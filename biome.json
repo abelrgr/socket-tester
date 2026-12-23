@@ -40,6 +40,16 @@
       }
     },
     {
+      "includes": ["site/style.css"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noDescendingSpecificity": "off"
+          }
+        }
+      }
+    },
+    {
       "includes": ["**/*.svg"],
       "linter": {
         "enabled": false

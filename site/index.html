@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Socket Tester: see why a realtime connection fails, and test it</title>
+    <meta name="description" content="Test, record and automate WebSocket, Socket.IO, SSE, MQTT and AMQP connections. Free, MIT license, and it runs on your own computer.">
+    <link rel="canonical" href="https://abelrgr.github.io/socket-tester/">
+    <meta name="theme-color" content="#0a5580">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Socket Tester">
+    <meta property="og:description" content="It does not connect. Now you know why. Test WebSocket, Socket.IO, SSE, MQTT and AMQP on your own computer.">
+    <meta property="og:url" content="https://abelrgr.github.io/socket-tester/">
+    <meta property="og:image" content="https://abelrgr.github.io/socket-tester/images/session.png">
+    <meta property="og:image:alt" content="A session in Socket Tester, with the difference between two messages">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" type="image/svg+xml" href="icon.svg">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Schibsted+Grotesk:wght@400;500;600;700;900&display=swap">
+    <link rel="stylesheet" href="style.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the content</a>
+    <div class="blue">
+      <header class="wrap">
+        <a class="brand" href="./"><img src="icon.svg" alt="" width="34" height="34">Socket Tester</a>
+        <nav aria-label="Main">
+          <a href="#bad-day">Bad days</a>
+          <a href="#between">Your app</a>
+          <a href="#protocols">Protocols</a>
+          <a href="#install">Install</a>
+          <a href="https://github.com/abelrgr/socket-tester">Source code</a>
+        </nav>
+      </header>
+    </div>
+
+    <main id="main" tabindex="-1">
+      <div class="blue">
+      <section class="hero wrap">
+        <div class="pitch">
+          <h1>It does not connect. Now you know why</h1>
+          <p class="lead">
+            Socket Tester goes through a realtime connection step by step, stops where it fails and tells you what to do. Then it
+            helps you test everything that comes after.
+          </p>
+          <p class="get"><a class="button" href="#install">Install with Docker</a> <span>Free, MIT license.</span></p>
+        </div>
+        <div class="try">
+          <fieldset class="cases" hidden><legend class="only-read">What goes wrong</legend>
+            <button type="button" data-case="0" aria-pressed="false">Wrong name</button>
+            <button type="button" data-case="1" aria-pressed="false">Closed port</button>
+            <button type="button" data-case="2" aria-pressed="false">Old certificate</button>
+            <button type="button" data-case="3" aria-pressed="true">No token</button>
+            <button type="button" data-case="4" aria-pressed="false">All good</button>
+          </fieldset>
+          <div class="diagnosis" aria-live="polite">
+            <h2 id="stopped">Stopped at step 4 of 5</h2>
+            <ol>
+              <li data-state="Passed"><b>Passed</b> <span>Find the server</span></li>
+              <li data-state="Passed"><b>Passed</b> <span>Open TCP</span></li>
+              <li data-state="Passed"><b>Passed</b> <span>Secure with TLS</span></li>
+              <li data-state="Failed"><b>Failed</b> <span>Upgrade to WebSocket</span></li>
+              <li data-state="Waiting"><b>Waiting</b> <span>First message</span></li>
+            </ol>
+            <div class="advice">
+              <strong id="reason">The server wants credentials.</strong>
+              <p id="advice">Sign in before connecting. It asks for a new token when the old one expires.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+      </div>
+
+      <section class="wrap band">
+        <h2>And when it does connect</h2>
+        <div class="three">
+          <div>
+            <h3>Read it</h3>
+            <p>Every message as it comes, with what you send and what you get. Compare two and see only what changed.</p>
+            <pre><i>  "order": "A-7749",</i>
+<em>- "status": "paid",</em>
+<em>- "total": 30.25,</em>
+<u>+ "status": "packed",</u>
+<u>+ "total": "30.25",</u>
+<i>  "items": 2</i></pre>
+          </div>
+          <div>
+            <h3>Record it</h3>
+            <p>Keep the session in one file, to explain a bug or to compare it with the next release of the server.</p>
+            <pre><em>changed</em>   value, type or field
+<em>slower</em>    three times or more
+<em>missing</em>   it never arrived
+<em>new</em>       it was not there before</pre>
+          </div>
+          <div>
+            <h3>Prove it</h3>
+            <p>Turn what happened into a small file that runs in the app, in the terminal and in your CI.</p>
+            <pre><i>steps:</i>
+- <em>send</em>: { type: subscribe }
+- <u>expect</u>: { type: subscribed }
+<i>  within: 5s</i>
+- <em>network</em>: drop
+- <u>expect</u>: { connection: open }</pre>
+          </div>
+        </div>
+      </section>
+
+      <section class="dark" id="bad-day">
+        <div class="wrap split">
+          <h2>Give your app a bad day</h2>
+          <p>
+            Networks fail, and apps are rarely tried when they do. Turn on a problem and look at the line: what you send goes
+            above, and what comes back goes below. In Socket Tester you can mix them all.
+          </p>
+        </div>
+        <fieldset class="wrap faults" hidden><legend class="only-read">Problems</legend>
+          <button type="button" data-fault="drop" aria-pressed="true">Cuts</button>
+          <button type="button" data-fault="silent" aria-pressed="true">Silences</button>
+          <button type="button" data-fault="slow" aria-pressed="false">Slow replies</button>
+          <button type="button" data-fault="bad" aria-pressed="false">Broken data</button>
+          <button type="button" data-fault="repeat" aria-pressed="false">Repeated messages</button>
+          <button type="button" id="pause" class="pause">Pause</button>
+        </fieldset>
+        <p class="wrap said" id="said" aria-live="polite">The line breaks, and your app has to come back. It is still connected, but nothing arrives.</p>
+        <div class="line" id="line" aria-hidden="true"></div>
+      </section>
+
+      <section class="orange band" id="between">
+        <div class="wrap">
+          <h2>Put it between your app and its server</h2>
+          <p class="lead">
+            You change one address in your app, and nothing else. From then on you see both directions, and you decide what goes
+            through.
+          </p>
+          <div class="between">
+            <div class="end"><strong>Your app</strong></div>
+            <div class="middle">
+              <strong>Socket Tester</strong>
+              <code id="message">{ "type": "order.cancel", "order": "A-7731" }</code>
+              <fieldset class="acts" hidden><legend class="only-read">What to do with the message</legend>
+                <button type="button" data-act="0" aria-pressed="true">Send it</button>
+                <button type="button" data-act="1" aria-pressed="false">Change it</button>
+                <button type="button" data-act="2" aria-pressed="false">Drop it</button>
+              </fieldset>
+            </div>
+            <div class="end"><strong>Its server</strong> <span id="got" aria-live="polite">Gets the message</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="wrap band shot">
+        <img src="images/session.png" width="2040" height="1140" alt="The app: a list of messages, and the difference between two of them. The total was a number and now it is a text.">
+      </section>
+
+      <section class="wrap band" id="protocols">
+        <h2>Five protocols, one screen</h2>
+        <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls on a phone, so the keyboard has to reach it -->
+        <section class="table" tabindex="0" aria-label="What works with each protocol">
+          <table>
+            <thead>
+              <tr><td></td><th scope="col">WebSocket</th><th scope="col">Socket.IO</th><th scope="col">SSE</th><th scope="col">MQTT</th><th scope="col">AMQP</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Read</th><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+              <tr><th scope="row">Send</th><td>Yes</td><td>Yes</td><td class="no">No</td><td>Yes</td><td>Yes</td></tr>
+              <tr><th scope="row">Record and compare</th><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+              <tr><th scope="row">Tests and load</th><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+              <tr><th scope="row">Between your app and its server</th><td>Yes</td><td>Yes</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
+              <tr><th scope="row">Mock server</th><td>Yes</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
+            </tbody>
+          </table>
+        </section>
+        <p class="note">Socket.IO between your app and its server works with its websocket transport.</p>
+      </section>
+
+      <section class="blue band" id="install">
+        <div class="wrap split">
+          <div>
+            <h2>Four lines and it is running</h2>
+            <p>
+              You need <a href="https://www.docker.com/products/docker-desktop/">Docker</a>. The last line shows your password. Then
+              open localhost:3000. It comes with test servers, so you can start with no server of your own.
+            </p>
+          </div>
+          <div class="commands">
+            <pre id="commands">git clone https://github.com/abelrgr/<wbr>socket-tester.git
+cd socket-tester
+docker compose up -d
+docker compose logs app</pre>
+            <button type="button" id="copy" hidden>Copy</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="wrap">
+      <span>Made by <a href="https://abelgalloruiz.me">Abel Gallo Ruiz</a></span>
+      <a href="https://github.com/abelrgr/socket-tester">GitHub</a>
+      <a href="https://github.com/abelrgr/socket-tester/tree/HEAD/docs">Documentation</a>
+      <a href="https://github.com/abelrgr/socket-tester/issues">Report a problem</a>
+    </footer>
+  </body>
+</html>
