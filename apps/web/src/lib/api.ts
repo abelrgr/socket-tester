@@ -148,6 +148,7 @@ export const api = {
     call<void>('POST', `/recordings/${id(file)}/chat`, exchanges),
   recordingFile: (file: string) => `/api/recordings/${id(file)}/file`,
   addRecording: async (file: File) => call<{ id: string }>('POST', '/recordings', await file.text()),
+  renameRecording: (file: string, name: string) => call<void>('PATCH', `/recordings/${id(file)}`, { name }),
   removeRecording: (file: string) => call<void>('DELETE', `/recordings/${id(file)}`),
   compare: (input: {
     recording: string;

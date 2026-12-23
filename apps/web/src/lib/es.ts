@@ -515,6 +515,11 @@ export const es: Record<string, string> = {
   'Make the address': 'Crear la dirección',
   '{protocol}, {n} messages, {size}': '{protocol}, {n} mensajes, {size}',
   Download: 'Descargar',
+  Rename: 'Cambiar nombre',
+  'Rename the recording': 'Cambiar el nombre de la grabación',
+  'When you stop recording': 'Cuando dejes de grabar',
+  'Options for {name}': 'Opciones de {name}',
+  'Stop the recording before you change its name.': 'Detén la grabación antes de cambiarle el nombre.',
   'Make a scenario': 'Crear un escenario',
   'Compare with another server': 'Comparar con otro servidor',
   'Only the first {n} messages are shown. Download it to have all of them.':

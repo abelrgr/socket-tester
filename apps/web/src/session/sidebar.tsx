@@ -5,6 +5,7 @@ import { nameOf, PROTOCOLS } from '../lib/protocols.ts';
 import { useSettings } from '../lib/settings.ts';
 import { formatDay, useText } from '../lib/text.ts';
 import { buttonClass } from '../ui/button.tsx';
+import { RecordingMenu } from './recording-menu.tsx';
 
 const heading = 'mx-2 mt-0 mb-1 text-xs font-medium text-mute';
 
@@ -59,18 +60,22 @@ export function Sidebar({ current }: { current: string }) {
         <nav aria-label={t('Recordings')} className="flex flex-col gap-0.5">
           <h2 className={heading}>{t('Recordings')}</h2>
           {recordings.map((one) => (
-            <Link
-              key={one.id}
-              to="/recordings/$id"
-              params={{ id: one.id }}
-              aria-current={one.id === current ? 'page' : undefined}
-              className="flex items-baseline gap-2 rounded-md px-2 py-1.5 no-underline hover:bg-raised aria-[current=page]:bg-raised"
-            >
-              <span className="min-w-0 flex-1 truncate">{one.name}</span>
-              <span className={`text-xs ${one.isActive ? 'text-bad' : 'text-mute'}`}>
-                {one.isActive ? t('recording') : formatDay(one.startedAt, language)}
-              </span>
-            </Link>
+            <div key={one.id} className="flex flex-wrap items-center gap-0.5">
+              <Link
+                to="/recordings/$id"
+                params={{ id: one.id }}
+                aria-current={one.id === current ? 'page' : undefined}
+                className="flex min-w-0 flex-1 items-baseline gap-2 rounded-md px-2 py-1.5 no-underline hover:bg-raised aria-[current=page]:bg-raised"
+              >
+                <span className="min-w-0 flex-1 truncate" title={one.name}>
+                  {one.name}
+                </span>
+                <span className={`text-xs ${one.isActive ? 'text-bad' : 'text-mute'}`}>
+                  {one.isActive ? t('recording') : formatDay(one.startedAt, language)}
+                </span>
+              </Link>
+              <RecordingMenu recording={one} isOpen={one.id === current} />
+            </div>
           ))}
         </nav>
       )}

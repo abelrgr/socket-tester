@@ -7,6 +7,7 @@ import {
   openSync,
   readdirSync,
   readSync,
+  renameSync,
   rmSync,
   statSync,
   type WriteStream,
@@ -14,6 +15,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { pipeline } from 'node:stream/promises';
 import { EngineError, type Session } from '@socket-tester/engine';
 import {
   chatLine,
@@ -45,6 +47,9 @@ export class Recordings {
   readonly #active = new Map<Session, Recorder>();
   /** Counting lines means reading the whole file, so it is done once for each version of it. */
   readonly #counts = new Map<string, { version: string; count: number; chat: number; endedAt: number }>();
+
+  /** While one is written again with another name, nobody else can write in it. */
+  readonly #renaming = new Map<string, Promise<void>>();
 
   constructor(directory: string | null) {
     this.#directory = directory && join(directory, 'recordings');
@@ -153,7 +158,8 @@ export class Recordings {
   }
 
   /** In the same file, so it goes wherever the recording goes. It can be one that is being written or a finished one. */
-  addChat(id: string, exchanges: Exchange[]): void {
+  async addChat(id: string, exchanges: Exchange[]): Promise<void> {
+    await this.#renaming.get(id);
     const path = this.path(id);
     const text = exchanges.map(chatLine).join('');
     const recorder = [...this.#active.values()].find((one) => one.file === id);
@@ -177,7 +183,43 @@ export class Recordings {
     return file;
   }
 
+  /** Only the name inside changes. The file keeps its own, so the links to it still work. */
+  async rename(id: string, name: string): Promise<void> {
+    await this.#renaming.get(id);
+    const path = this.path(id);
+    if ([...this.#active.values()].some((one) => one.file === id)) {
+      throw new EngineError('IS_RECORDING', 'Stop the recording before you change its name.');
+    }
+    const { startedAt, config } = this.header(id);
+    const draft = `${path}.draft`;
+    const write = async () => {
+      try {
+        writeFileSync(draft, headerLine({ name, startedAt, config }), { mode: 0o600 });
+        // As it goes, because it can be bigger than the memory.
+        const rest = createReadStream(path, { start: Buffer.byteLength(firstLine(path)) + 1 });
+        await pipeline(rest, createWriteStream(draft, { flags: 'a' }));
+        renameSync(draft, path);
+      } catch (error) {
+        rmSync(draft, { force: true });
+        throw error;
+      }
+    };
+    const writing = write();
+    // Who waits only needs to know that it is over.
+    this.#renaming.set(
+      id,
+      writing.catch(() => {}),
+    );
+    await writing.finally(() => this.#renaming.delete(id));
+  }
+
+  /** For the file that is downloaded, which goes with the name that people see. */
+  fileName(id: string): string {
+    return freeName(this.header(id).name, '.session.jsonl', 'recording', () => false);
+  }
+
   async remove(id: string): Promise<void> {
+    await this.#renaming.get(id);
     const path = this.path(id);
     for (const [connection, recorder] of this.#active) if (recorder.file === id) await this.stop(connection);
     rmSync(path);

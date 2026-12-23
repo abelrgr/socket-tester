@@ -61,18 +61,20 @@ function Loaded({ id }: { id: string }) {
   }, [list, load.start]);
   const act = useAction(async (what: 'scenario' | 'mock' | 'delete') => {
     if (what === 'mock') {
-      const made = await api.createMock({ name: header?.name ?? id, recording: id });
+      const made = await api.createMock({ name: name, recording: id });
       putMock(made);
       return navigate({ to: '/mocks/$id', params: { id: made.id } });
     }
     if (what === 'scenario') {
-      const made = await api.createScenario({ name: header?.name ?? id, recording: id });
+      const made = await api.createScenario({ name: name, recording: id });
       return navigate({ to: '/scenarios/$id', params: { id: made.id } });
     }
-    if (!confirm(t('Delete {name}? This cannot be undone.', { name: header?.name ?? id }))) return;
+    if (!confirm(t('Delete {name}? This cannot be undone.', { name: name }))) return;
     await api.removeRecording(id);
     await navigate({ to: '/' });
   });
+  // It can change its name while it is open.
+  const name = info?.name ?? header?.name ?? id;
   const message = selected === null ? undefined : list.items.find((one) => one.seq === selected);
 
   return (
@@ -81,7 +83,7 @@ function Loaded({ id }: { id: string }) {
       <main className="flex h-full min-w-0 flex-[999_1_560px] flex-col max-lg:h-auto">
         <div className="flex shrink-0 flex-col gap-2 border-b border-line px-4 py-3">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="m-0 truncate text-lg font-semibold">{header?.name ?? id}</h1>
+            <h1 className="m-0 truncate text-lg font-semibold">{name}</h1>
             <span className="min-w-0 flex-[1_1_160px] truncate text-sm text-mute">
               {info &&
                 t('{protocol}, {n} messages, {size}', {

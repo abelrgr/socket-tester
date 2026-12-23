@@ -136,6 +136,52 @@ describe('recordings', () => {
     );
   });
 
+  it('change their name and nothing else', async () => {
+    const { origin, directory } = await start();
+    const browser = await signedIn(origin);
+    const id = await orders(browser);
+    const { body } = await browser.fetch(`/api/connections/${id}/recording`, 'POST', { name: 'Señal ñ' });
+    const url = `/api/recordings/${body.id}`;
+    const early = await browser.fetch(url, 'PATCH', { name: 'Too soon' });
+    expect(early).toMatchObject({ status: 409, body: { error: { code: 'IS_RECORDING' } } });
+    await browser.fetch(`/api/connections/${id}/recording`, 'DELETE');
+
+    const path = join(directory, 'recordings', body.id);
+    const lines = () => readFileSync(path, 'utf8').split('\n');
+    const before = lines();
+    // Several at once, with a chat in the middle: nothing is lost and the last name stays.
+    const exchange = {
+      at: 1,
+      model: 'm',
+      question: 'Why?',
+      answer: { title: 'T', answer: 'A', basedOn: [], kind: 'none', name: '', content: '' },
+    };
+    const all = await Promise.all([
+      browser.fetch(url, 'PATCH', { name: 'A' }),
+      browser.fetch(`${url}/chat`, 'POST', [exchange]),
+      browser.fetch(url, 'PATCH', { name: '  Pago "raro" 日本  ' }),
+    ]);
+    expect(all.map((one) => one.status)).toEqual([204, 204, 204]);
+    const after = lines();
+    expect(after.slice(1, before.length - 1)).toEqual(before.slice(1, -1));
+    expect(await get(browser, `${url}/chat`)).toEqual([exchange]);
+    const { startedAt, config } = JSON.parse(before[0] ?? '');
+    expect(JSON.parse(after[0] ?? '')).toMatchObject({ startedAt, config });
+    expect(readdirSync(join(directory, 'recordings'))).toEqual([body.id]);
+    await browser.fetch(url, 'PATCH', { name: 'Pago "raro" 日本' });
+    expect((await get(browser, '/api/recordings'))[0]).toMatchObject({
+      id: body.id,
+      name: 'Pago "raro" 日本',
+    });
+    const { headers } = await browser.fetch(`${url}/file`);
+    expect(headers.get('content-disposition')).toBe('attachment; filename="pago-raro.session.jsonl"');
+
+    expect((await browser.fetch(url, 'PATCH', { name: '  ' })).status).toBe(400);
+    expect((await browser.fetch('/api/recordings/no.session.jsonl', 'PATCH', { name: 'x' })).status).toBe(
+      404,
+    );
+  });
+
   it('are not kept on a public server', async () => {
     const { origin, directory } = await start({ SOCKET_TESTER_MODE: 'public' });
     const browser = await signedIn(origin);

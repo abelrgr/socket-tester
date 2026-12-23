@@ -35,6 +35,13 @@ async function visit(page: Page, app: App, look: (name: string) => Promise<void>
   await expect(rows(page).nth(5)).toBeVisible();
   await expect(page.getByText('This chat is saved with the recording.')).toBeVisible();
   await look('recording');
+  await page.getByRole('button', { name: /^Options for/ }).click();
+  await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
+  await look('recording menu');
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await expect(page.getByRole('dialog', { name: 'Rename the recording' })).toBeVisible();
+  await look('rename');
+  await page.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('button', { name: 'Make a scenario' }).click();
   await page.getByRole('button', { name: 'Run', exact: true }).click();
   await expect(page.getByRole('heading', { name: /^(Passed|Failed)/ })).toBeVisible({ timeout: 15_000 });

@@ -32,6 +32,7 @@ The answer has its `id`. Ask for it again to see the state and the steps.
 | `GET /api/workspace`                        | Saved connections, environments and tokens                                           |
 | `POST /api/connections/:id/recording`       | Starts recording. `DELETE` stops it                                                  |
 | `GET /api/recordings`                       | Recordings. Add `/:id/file` to download one, or `/:id/chat` for its chat with the AI |
+| `PATCH /api/recordings/:id`                 | Changes its name: `{"name":"Checkout bug"}`                                          |
 | `POST /api/comparisons`                     | Replays a recording against another address and compares                             |
 | `POST /api/scenarios/:id/run`               | Runs a scenario                                                                      |
 | `POST /api/scenarios/:id/load`              | Starts a load test. `GET` gives the last results                                     |

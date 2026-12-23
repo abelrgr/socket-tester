@@ -1,6 +1,15 @@
 import { Dialog } from '@base-ui/react/dialog';
 import { Switch } from '@base-ui/react/switch';
-import { type ComponentProps, type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  type ComponentProps,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { useText } from '../lib/text.ts';
 import { Button } from './button.tsx';
 import { Icon } from './icon.tsx';
@@ -178,12 +187,15 @@ export function Modal({
   open,
   onClose,
   wide = false,
+  startAt,
   children,
 }: {
   title: string;
   open: boolean;
   onClose: () => void;
   wide?: boolean;
+  /** Where the cursor goes when it opens. Without it, to the first thing. */
+  startAt?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }) {
   const t = useText();
@@ -192,6 +204,7 @@ export function Modal({
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-20 bg-black/65" />
         <Dialog.Popup
+          {...(startAt && { initialFocus: startAt })}
           className={`fixed top-1/2 left-1/2 z-20 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] -translate-1/2 flex-col overflow-hidden rounded-[10px] border border-line bg-panel ${wide ? 'max-w-[900px]' : 'max-w-[480px]'}`}
         >
           <div className="flex items-center border-b border-line py-2 pr-2.5 pl-5">

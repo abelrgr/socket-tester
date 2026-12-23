@@ -76,6 +76,7 @@ const STATUS: Record<string, ContentfulStatusCode> = {
   MISSING_VARIABLE: 409,
   LAST_ONE: 409,
   NOT_HERE: 409,
+  IS_RECORDING: 409,
   NOT_A_RECORDING: 400,
   BAD_FILE: 400,
 };
@@ -487,7 +488,7 @@ export function createApp({
   });
   app.get('/api/recordings/:id/chat', async (c) => c.json(await recordings.chat(c.req.param('id'))));
   app.post('/api/recordings/:id/chat', async (c) => {
-    recordings.addChat(c.req.param('id'), await readJson(c, z.array(exchangeSchema).min(1).max(500)));
+    await recordings.addChat(c.req.param('id'), await readJson(c, z.array(exchangeSchema).min(1).max(500)));
     live.libraryChanged(null);
     return c.body(null, 204);
   });
@@ -495,8 +496,14 @@ export function createApp({
     const id = c.req.param('id');
     const file = createReadStream(recordings.path(id));
     c.header('Content-Type', 'application/x-ndjson');
-    c.header('Content-Disposition', `attachment; filename="${id}"`);
+    c.header('Content-Disposition', `attachment; filename="${recordings.fileName(id)}"`);
     return c.body(Readable.toWeb(file) as ReadableStream);
+  });
+  app.patch('/api/recordings/:id', async (c) => {
+    const { name } = await readJson(c, z.object({ name: nameSchema }));
+    await recordings.rename(c.req.param('id'), name);
+    live.libraryChanged(null);
+    return c.body(null, 204);
   });
   app.delete('/api/recordings/:id', async (c) => {
     await recordings.remove(c.req.param('id'));

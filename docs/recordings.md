@@ -9,6 +9,12 @@ Each recording is a file in the `recordings` folder of the server, with one mess
 someone and add it again in **Settings**, **Data**. The names of your secrets are in the file, and never their values. What
 the server sent is kept as it came, so look at it before sharing it.
 
+### Change its name
+
+In the list of recordings, open the menu with the three dots and choose **Rename**. From there you can also download it or
+delete it. The name is changed inside the file and in what you download. In the `recordings` folder the file keeps the name
+it was made with, so the links to it still work. While it is recording, stop it first.
+
 ### With the chat with the AI
 
 What you ask [the AI](ai.md) about a session is kept in its recording, with the answers and the name of the model. It

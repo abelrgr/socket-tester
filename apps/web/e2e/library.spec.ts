@@ -155,3 +155,45 @@ test('your own app: sees it, stops a message, changes it and drops it', async ({
   mine.close();
   await expect(rows(page).filter({ hasText: 'Your app closed it.' })).toHaveCount(1);
 });
+
+test('a recording is renamed and deleted from its menu', async ({ inside: page, app }) => {
+  await startTestServer(page, app, 'Orders feed');
+  await expect(rows(page).nth(3)).toBeVisible();
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  const list = page.getByRole('navigation', { name: 'Recordings' });
+  await list.getByRole('button', { name: 'Options for Orders feed' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Stop recording' }).click();
+  await list.getByRole('link').click();
+  await expect(page.getByRole('button', { name: 'Make a scenario' })).toBeVisible();
+
+  // With the keyboard only. The old name is selected, so writing replaces it.
+  await list.getByRole('button', { name: 'Options for Orders feed' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Rename the recording' });
+  await expect(dialog.getByLabel('Name')).toBeFocused();
+  await page.keyboard.type('Total as text');
+  await page.keyboard.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(list.getByRole('link')).toContainText('Total as text');
+  await expect(page.getByRole('heading', { name: 'Total as text', level: 1 })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Total as text', level: 1 })).toBeVisible();
+
+  await list.getByRole('button', { name: 'Options for Total as text' }).click();
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('menuitem', { name: 'Download' }).click(),
+  ]);
+  expect(file.suggestedFilename()).toBe('total-as-text.session.jsonl');
+
+  await list.getByRole('button', { name: 'Options for Total as text' }).click();
+  page.once('dialog', (question) => question.accept());
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await expect(list).toHaveCount(0);
+  // It was open, so it goes back to the session.
+  await expect(page.getByRole('heading', { name: 'Orders feed', level: 1 })).toBeVisible();
+});
