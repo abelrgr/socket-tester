@@ -3,6 +3,8 @@ import { type Channel, type ChannelModel, connect } from 'amqplib';
 export const BILLING_EXCHANGE = 'socket-tester.billing';
 const EVERY_MS = 500;
 const TIMEOUT_MS = 2_000;
+/** In Docker, finding out that there is no RabbitMQ takes 5 s, because its name cannot be found. */
+const SOON_MS = 400;
 
 /**
  * Invoices for the AMQP test. It needs RabbitMQ, which is optional. With nobody listening the exchange throws the
@@ -17,6 +19,15 @@ export class Billing {
 
   constructor(url: string) {
     this.#url = url;
+  }
+
+  /** Like `isReady`, but it does not hold the answer for long. The start goes on, so the next time it can be true. */
+  isReadySoon(): Promise<boolean> {
+    let timer: NodeJS.Timeout;
+    const late = new Promise<boolean>((resolve) => {
+      timer = setTimeout(resolve, SOON_MS, false);
+    });
+    return Promise.race([this.isReady(), late]).finally(() => clearTimeout(timer));
   }
 
   /** Starts it when needed. False when RabbitMQ is not running. */

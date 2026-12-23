@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { useText } from '../lib/text.ts';
 
 const look =
-  'rounded-md border border-line bg-panel px-3.5 py-2 font-medium no-underline hover:bg-raised aria-[current=page]:border-received aria-[current=page]:bg-raised';
+  'rounded-md border border-edge bg-panel px-3.5 py-2 font-medium no-underline hover:bg-raised aria-[current=page]:border-received aria-[current=page]:bg-raised';
 
 export function ConnectTabs() {
   const t = useText();

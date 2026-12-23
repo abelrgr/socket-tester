@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Locator } from '@playwright/test';
 import { WebSocket } from 'ws';
 import { answerWith, editor, expect, rows, startTestServer, test, useClaudeKey } from './app.ts';
+
+const models = (settings: Locator) => settings.getByRole('radiogroup', { name: 'Models' }).getByRole('radio');
 
 test('a mock server answers, changes and breaks', async ({ inside: page, app }) => {
   await page.getByRole('link', { name: 'Mocks' }).click();
@@ -105,10 +108,10 @@ test('the AI answers with the key of the person, and the server never sees it', 
   const panel = page.getByRole('complementary', { name: 'AI assistant' });
   await useClaudeKey(page, KEY);
   await expect(page.locator('body')).not.toContainText(KEY);
-  await panel.getByRole('button', { name: 'Draft a message' }).click();
+  await panel.getByRole('button', { name: 'Draft message' }).click();
   await expect(panel.getByText('The server repeats the login')).toBeVisible();
   await expect(panel.getByText(/Messages shared: \d+\. Secrets hidden: [1-9]/)).toBeVisible();
-  await expect(panel.getByText('1,500 tokens used', { exact: false })).toBeVisible();
+  await expect(panel.getByText('Claude Opus 5.6', { exact: false })).toBeVisible();
   // A message that does not exist cannot be opened.
   await expect(panel.getByRole('button', { name: /^Message \d+$/ })).toHaveCount(2);
 
@@ -130,7 +133,7 @@ test('the AI answers with the key of the person, and the server never sees it', 
   ).not.toContain('sk-ant');
   await page.reload();
   await page.getByRole('button', { name: 'Ask AI' }).click();
-  await expect(panel.getByLabel('Your Anthropic API key')).toBeVisible();
+  await expect(panel.getByText('AI is not set up yet')).toBeVisible();
 });
 
 test('the AI writes a mock, and says it plainly when the key is wrong', async ({ inside: page, app }) => {
@@ -145,7 +148,7 @@ test('the AI writes a mock, and says it plainly when the key is wrong', async ({
       json: { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } },
     }),
   );
-  await panel.getByRole('button', { name: 'Build a mock' }).click();
+  await panel.getByRole('button', { name: 'Build mock' }).click();
   await expect(panel.getByRole('alert')).toHaveText(
     'The provider does not accept this key. Check it and add it again.',
   );
@@ -158,7 +161,7 @@ test('the AI writes a mock, and says it plainly when the key is wrong', async ({
     name: 'From AI',
     content: 'rules:\n  - when: { type: ping }\n    reply: { type: pong }\n',
   });
-  await panel.getByRole('button', { name: 'Build a mock' }).click();
+  await panel.getByRole('button', { name: 'Build mock' }).click();
   await panel.getByRole('button', { name: 'Create mock' }).click();
   await expect(page.getByRole('heading', { name: 'From AI', level: 1 })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Rules' }).getByRole('listitem')).toHaveCount(1);
@@ -192,10 +195,13 @@ test('a local model needs no key', async ({ inside: page, app }) => {
   await startTestServer(page, app, 'Echo');
   await page.getByRole('button', { name: 'Ask AI' }).click();
   const panel = page.getByRole('complementary', { name: 'AI assistant' });
-  await panel.getByLabel('Provider').selectOption('local');
-  await panel.getByRole('button', { name: 'Show the models' }).click();
-  await expect(page.getByRole('option')).toHaveText(['gemma', 'qwen']);
-  await page.getByRole('option', { name: 'gemma' }).click();
+  await panel.getByRole('link', { name: 'Set up AI' }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await settings.getByText('This computer', { exact: true }).click();
+  await expect(models(settings)).toHaveCount(2);
+  await settings.getByText('gemma', { exact: true }).click();
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  await settings.getByRole('button', { name: 'Close' }).click();
   await panel.getByLabel('Your question').fill('Is it fine?');
   await panel.getByRole('button', { name: 'Ask', exact: true }).click();
   await expect(panel.getByText('All good')).toBeVisible();
@@ -232,9 +238,12 @@ test('another provider: its key, its models and its answer', async ({ inside: pa
     });
   });
   await startTestServer(page, app, 'Echo');
-  await page.goto(`${page.url()}?settings=ai`);
+  await page.getByRole('button', { name: 'Ask AI' }).click();
+  const panel = page.getByRole('complementary', { name: 'AI assistant' });
+  await panel.getByRole('link', { name: 'Set up AI' }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
-  await settings.getByLabel('Provider').selectOption({ label: 'GPT (OpenAI)' });
+  const save = settings.getByRole('button', { name: 'Save', exact: true });
+  await settings.getByText('GPT', { exact: true }).click();
   const field = settings.getByLabel('Your OpenAI API key');
   await field.fill('wrong');
   await settings.getByRole('button', { name: 'Use key' }).click();
@@ -244,39 +253,90 @@ test('another provider: its key, its models and its answer', async ({ inside: pa
   await field.fill(KEY);
   await settings.getByRole('button', { name: 'Use key' }).click();
 
-  // The key is in place, hidden, and its models are there to choose one.
+  // The key is in place, hidden, and its models are there. None is chosen.
   await expect(field).toHaveValue(`${'*'.repeat(16)}wxyz`);
   expect(await page.content()).not.toContain(KEY);
-  await expect(page.getByRole('option')).toHaveText(['gpt-big', 'gpt-small']);
-  const model = settings.getByRole('combobox', { name: 'Model' });
-  await expect(model).toBeFocused();
+  await expect(models(settings)).toHaveCount(2);
+  await expect(settings.getByRole('radiogroup').getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect(save).toHaveAttribute('aria-disabled', 'true');
   // It can be done with the keyboard only.
+  await expect(settings.getByRole('searchbox', { name: 'Model' })).toBeFocused();
   await page.keyboard.type('small');
-  await expect(page.getByRole('option')).toHaveText(['gpt-small', 'Use "small"']);
+  await expect(models(settings)).toHaveCount(2);
+  await expect(settings.getByText('Use "small"')).toBeVisible();
   await page.keyboard.press('Enter');
-  await expect(model).toHaveValue('gpt-small');
+  await expect(settings.getByRole('radio', { name: 'gpt-small' })).toBeChecked();
 
-  // Changing provider and coming back does not lose it.
-  await settings.getByLabel('Provider').selectOption('claude');
+  // Choosing is not enough: AI starts when it is saved.
+  await expect(settings.getByText('Not saved yet. AI is off.')).toBeVisible();
+  await expect(page.getByText('AI is not set up yet')).toBeAttached();
+  await save.click();
+  await expect(settings.getByText('Saved. The next question goes to gpt-small.')).toBeVisible();
+
+  // Looking at another provider changes nothing, and coming back finds it as it was.
+  await settings.getByText('Claude', { exact: true }).click();
   await expect(settings.getByLabel('Your Anthropic API key')).toHaveValue('');
-  await settings.getByLabel('Provider').selectOption('openai');
+  await expect(settings.getByText('In use: gpt-small')).toBeVisible();
+  await settings.getByText('GPT', { exact: true }).click();
   await expect(field).toHaveValue(`${'*'.repeat(16)}wxyz`);
+  await expect(settings.getByRole('radio', { name: 'gpt-small' })).toBeChecked();
+
+  // One that is not in the list can be typed. Until it is saved, the other one answers.
+  await settings.getByRole('searchbox', { name: 'Model' }).fill('gpt-secret');
+  await settings.getByText('Use "gpt-secret"').click();
+  await expect(settings.getByText('Not saved yet. gpt-small is still in use.')).toBeVisible();
+  await settings.getByRole('button', { name: 'Discard' }).click();
+  await expect(settings.getByRole('radio', { name: 'gpt-small' })).toBeChecked();
+  await settings.getByRole('searchbox', { name: 'Model' }).fill('gpt-secret');
+  await page.keyboard.press('Enter');
+  await save.click();
   await settings.getByRole('button', { name: 'Close' }).click();
 
+  // The panel only has the conversation, and keeps all of it.
+  await expect(panel.getByText('gpt-secret')).toBeVisible();
+  await expect(panel.getByRole('searchbox')).toHaveCount(0);
+  for (const question of ['Is it fine?', 'Are you sure?']) {
+    await panel.getByLabel('Your question').fill(question);
+    await panel.getByRole('button', { name: 'Ask', exact: true }).click();
+    await expect(panel.getByText(question)).toBeVisible();
+    await expect(panel.getByLabel('Your question')).toHaveValue('');
+  }
+  await expect(panel.getByText('All good')).toHaveCount(2);
+  await panel.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: 'Ask AI' }).click();
-  const panel = page.getByRole('complementary', { name: 'AI assistant' });
-  // One that is not in the list can be typed.
-  await panel.getByRole('combobox', { name: 'Model' }).fill('gpt-secret');
-  await page.getByRole('option', { name: 'Use "gpt-secret"' }).click();
-  await panel.getByLabel('Your question').fill('Is it fine?');
-  await panel.getByRole('button', { name: 'Ask', exact: true }).click();
-  await expect(panel.getByText('All good')).toBeVisible();
-  await expect(panel.getByText('1,000 tokens used', { exact: false })).toBeVisible();
-  expect(asked).toHaveLength(1);
+  await expect(panel.getByText('All good')).toHaveCount(2);
+  expect(asked).toHaveLength(2);
   expect(asked[0]).toMatchObject({ model: 'gpt-secret', stream: true });
   expect(
     await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }])),
   ).not.toContain('sk-proj');
-  await panel.getByRole('button', { name: 'Remove key' }).click();
-  await expect(panel.getByLabel('Your OpenAI API key')).toHaveValue('');
+
+  await panel.getByRole('link', { name: 'Change in Settings' }).click();
+  await expect(settings.getByText('2,000 tokens used', { exact: false })).toBeVisible();
+  await settings.getByRole('button', { name: 'Remove key' }).click();
+  await expect(field).toHaveValue('');
+  // With another key the model is chosen again.
+  await field.fill(KEY);
+  await settings.getByRole('button', { name: 'Use key' }).click();
+  await expect(models(settings)).toHaveCount(2);
+  await expect(settings.getByRole('radiogroup').getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect(settings.getByText('Off. Choose who answers, and save.')).toBeVisible();
+});
+
+test('a long conversation scrolls alone, and the question stays in place', async ({ inside: page, app }) => {
+  await startTestServer(page, app, 'Echo');
+  await page.getByRole('button', { name: 'Ask AI' }).click();
+  await useClaudeKey(page);
+  const panel = page.getByRole('complementary', { name: 'AI assistant' });
+  const answer = 'A line of the answer.\n'.repeat(60);
+  await answerWith(page, { title: 'Long', answer, basedOn: [], kind: 'none', name: '', content: '' });
+  await panel.getByRole('button', { name: 'Explain error' }).click();
+  await expect(panel.getByText('Long')).toBeVisible();
+  await panel.getByRole('button', { name: 'Write test' }).click();
+  await expect(panel.getByText('Long')).toHaveCount(2);
+  // The last question is at the top, its answer is read from the start, and the place to write did not move.
+  await expect(panel.getByRole('region', { name: 'Conversation' }).getByText('Write test')).toBeInViewport();
+  await expect(panel.getByText('Long').last()).toBeInViewport();
+  await expect(panel.getByLabel('Your question')).toBeInViewport();
+  expect(await panel.evaluate((one) => one.scrollHeight - one.clientHeight)).toBe(0);
 });

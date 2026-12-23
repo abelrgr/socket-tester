@@ -12,19 +12,19 @@ export interface AiProviderInfo {
 /** Who can answer with the key of the person. All of them accept calls that come straight from a page. */
 export const AI_PROVIDERS = {
   claude: {
-    name: 'Claude (Anthropic)',
+    name: 'Claude',
     company: 'Anthropic',
     api: 'https://api.anthropic.com',
     keys: 'https://platform.claude.com/settings/keys',
   },
   openai: {
-    name: 'GPT (OpenAI)',
+    name: 'GPT',
     company: 'OpenAI',
     api: 'https://api.openai.com/v1',
     keys: 'https://platform.openai.com/api-keys',
   },
   gemini: {
-    name: 'Gemini (Google)',
+    name: 'Gemini',
     company: 'Google',
     api: 'https://generativelanguage.googleapis.com/v1beta/openai',
     keys: 'https://aistudio.google.com/apikey',
@@ -42,7 +42,7 @@ export const AI_PROVIDERS = {
     keys: 'https://platform.deepseek.com/api_keys',
   },
   xai: {
-    name: 'Grok (xAI)',
+    name: 'Grok',
     company: 'xAI',
     api: 'https://api.x.ai/v1',
     keys: 'https://console.x.ai',

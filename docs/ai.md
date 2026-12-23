@@ -1,7 +1,9 @@
 # Ask the AI
 
 Press **Ask AI** in a session. It can explain an error, write a scenario, make a mock server or draft a message, and you can
-ask anything else about the traffic.
+ask anything else about the traffic. The panel keeps the whole conversation of each session until you reload the page.
+
+Who answers is chosen in **Settings**, **AI**: the provider, your key and the model.
 
 It only proposes. Nothing is sent, saved or changed until you press the button under the answer.
 
@@ -24,6 +26,9 @@ When you add the key, Socket Tester asks the provider for the models it can use.
 wrong, and it costs nothing. Choose a model from the list, or type the name of another one. The list leaves out the ones
 that cannot chat, such as those for images or voice.
 
+Nothing is chosen for you: AI starts when you press **Save**. To change the provider or the model later, choose another one
+and save again. Until then the one you had stays in use. With a new key you choose the model again.
+
 The key stays in the memory of the tab. It goes from there straight to the provider, and the server of Socket Tester never
 sees it. On the page you only see asterisks and its last four characters. When you close or reload the tab, it is gone. You
 can have one key for each provider, and change between them.
@@ -34,8 +39,8 @@ one.
 
 ## With a model on your computer
 
-Install [Ollama](https://ollama.com), download a model and choose **A model on this computer** as the provider. The list shows
-the models you have. No key is needed, and nothing leaves your computer.
+Install [Ollama](https://ollama.com), download a model and choose **This computer** as the provider. The list shows
+the models you have. Choose one and press **Save**. No key is needed, and nothing leaves your computer.
 
 Ollama only accepts pages opened from `localhost`. If you open Socket Tester with another name, start it with
 `OLLAMA_ORIGINS=https://your-address`. Small models make more mistakes when they write files.

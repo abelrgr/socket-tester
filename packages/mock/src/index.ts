@@ -80,7 +80,8 @@ export class TestServers {
     serveChat(this.#chat);
   }
 
-  async list(origin: string): Promise<TestServerInfo[]> {
+  /** With `wait` it makes sure that RabbitMQ is not there before saying so, which can take seconds. */
+  async list(origin: string, wait = false): Promise<TestServerInfo[]> {
     const { amqpUrl } = this.#options;
     const ws = origin.replace(/^http/, 'ws');
     const key = `key=${this.#options.key}`;
@@ -152,7 +153,7 @@ export class TestServers {
         name: 'Billing queue',
         protocol: 'amqp',
         about: 'Invoices, some of them failed. It needs RabbitMQ',
-        available: amqpUrl !== '' && (await this.#billing.isReady()),
+        available: amqpUrl !== '' && (await (wait ? this.#billing.isReady() : this.#billing.isReadySoon())),
         config: {
           protocol: 'amqp',
           url: amqpUrl || 'amqp://localhost',

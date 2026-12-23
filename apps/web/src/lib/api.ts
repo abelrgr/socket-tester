@@ -99,7 +99,8 @@ export const api = {
   signIn: (password: string, remember: boolean) => call<unknown>('POST', '/session', { password, remember }),
   signOut: () => call<void>('DELETE', '/session'),
 
-  testServers: () => call<TestServer[]>('GET', '/test-servers'),
+  /** Waiting is only to be sure about RabbitMQ. */
+  testServers: (wait = false) => call<TestServer[]>('GET', `/test-servers${wait ? '?wait' : ''}`),
   open: (config: ConnectionConfigInput, environment: string | null) =>
     call<ConnectionSnapshot>('POST', '/connections', { config, environment }),
   reopen: (connection: string) => call<ConnectionSnapshot>('POST', `/connections/${id(connection)}/open`),

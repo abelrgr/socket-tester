@@ -32,12 +32,11 @@ export function SettingsDialog() {
   const navigate = useNavigate();
   const session = useLive((state) => state.session);
   const go = (next?: Section) => navigate({ to: '.', search: next ? { settings: next } : {}, replace: true });
-  const content: Record<Section, () => ReactNode> = {
+  const content: Record<Exclude<Section, 'ai'>, () => ReactNode> = {
     general: () => <General />,
     connections: () => <Connections />,
     variables: () => <VariableSettings />,
     data: () => <DataSettings />,
-    ai: () => <AiSettings />,
     access: () => (session?.passwordRequired ? <Access /> : <NoPassword />),
     shortcuts: () => <Shortcuts />,
     about: () => <About />,
@@ -63,12 +62,19 @@ export function SettingsDialog() {
               </button>
             ))}
           </nav>
-          <div className="min-h-[540px] min-w-0 flex-1 overflow-y-auto px-7 py-6 max-sm:px-4">
-            {section !== 'about' && (
-              <h2 className="m-0 mb-3.5 text-xl font-semibold">{t(SECTIONS[section])}</h2>
-            )}
-            {content[section]()}
-          </div>
+          {section === 'ai' ? (
+            // It has its own title, and a bar to save that stays in place.
+            <div className="flex min-h-[540px] min-w-0 flex-1 flex-col">
+              <AiSettings />
+            </div>
+          ) : (
+            <div className="min-h-[540px] min-w-0 flex-1 overflow-y-auto px-7 py-6 max-sm:px-4">
+              {section !== 'about' && (
+                <h2 className="m-0 mb-3.5 text-xl font-semibold">{t(SECTIONS[section])}</h2>
+              )}
+              {content[section]()}
+            </div>
+          )}
         </div>
       )}
     </Modal>

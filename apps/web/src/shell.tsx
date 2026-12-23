@@ -34,7 +34,7 @@ export function Shell() {
   }, [navigate]);
 
   const item =
-    'rounded-md px-[9px] py-2 no-underline hover:bg-raised aria-[current=page]:bg-raised aria-[current=page]:font-semibold';
+    'rounded-md border border-transparent px-[9px] py-[7px] no-underline hover:bg-raised aria-[current=page]:border-received aria-[current=page]:bg-raised aria-[current=page]:font-semibold';
   return (
     <div className="flex h-dvh min-h-0 flex-col">
       <header className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-1.5 border-b border-line px-5 py-2 max-sm:px-3">
@@ -64,8 +64,8 @@ export function Shell() {
           </Link>
         </nav>
         <div className="ml-auto flex flex-wrap items-center gap-2 max-sm:ml-0 max-sm:gap-1.5 max-sm:*:px-2">
-          <Button className="text-mute" onClick={() => setSearching(true)}>
-            {t('Search or run')} <kbd className="font-mono text-xs max-sm:hidden">Ctrl K</kbd>
+          <Button onClick={() => setSearching(true)}>
+            {t('Search or run')} <kbd className="font-mono text-xs text-mute max-sm:hidden">Ctrl K</kbd>
           </Button>
           <EnvironmentMenu />
           <Popover.Root>

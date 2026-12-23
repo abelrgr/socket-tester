@@ -1,24 +1,17 @@
 import type { ConnectionSnapshot } from '@socket-tester/schema';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api.ts';
 import { messagesOf, putMock } from '../lib/live.ts';
 import { useSettings } from '../lib/settings.ts';
 import { useText } from '../lib/text.ts';
 import { EMPTY, useDraft } from '../session/draft.ts';
-import { Button } from '../ui/button.tsx';
+import { Button, buttonClass } from '../ui/button.tsx';
 import { CopyButton, Problem, useAction } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
 import { buildContext, type Context } from './context.ts';
 import { type Answer, ASKS, type Ask, writePrompt } from './prompt.ts';
-import { AiSetup, CloudModel, KeyInUse } from './setup.tsx';
-import { addTokens, chosenModel, useAccounts, useAiReady } from './state.ts';
-
-interface Exchange {
-  question: string;
-  context: Context;
-  answer: Answer;
-}
+import { addExchange, addTokens, type Exchange, useAccounts, useAiModel, useTalks } from './state.ts';
 
 /** It explains and proposes. Nothing it says is sent or saved until the person presses the button. */
 export function Assistant({
@@ -33,14 +26,24 @@ export function Assistant({
   onClose: () => void;
 }) {
   const t = useText();
-  const isReady = useAiReady();
+  const model = useAiModel();
   return (
     <aside
       aria-label={t('AI assistant')}
-      className="flex flex-[1_1_380px] flex-col gap-4 overflow-y-auto border-l border-line bg-panel p-4 lg:h-full lg:max-w-[460px] max-lg:border-t max-lg:border-l-0"
+      className="flex min-h-0 flex-[1_1_380px] flex-col border-l border-line bg-panel lg:h-full lg:max-w-[460px] max-lg:max-h-[85dvh] max-lg:border-t max-lg:border-l-0"
     >
-      <div className="flex items-center">
-        <h2 className="m-0 flex-1 text-base font-semibold">{t('Ask about this session')}</h2>
+      <div className="flex shrink-0 items-center gap-2 border-b border-line py-2.5 pr-2.5 pl-4">
+        <div className="min-w-0 flex-1">
+          <h2 className="m-0 text-base font-semibold">{t('Ask about this session')}</h2>
+          {model && (
+            <span className="block text-sm [overflow-wrap:anywhere] text-mute">
+              {model.name} ·{' '}
+              <Link to="." search={{ settings: 'ai' }} className="text-received underline">
+                {t('Change in Settings')}
+              </Link>
+            </span>
+          )}
+        </div>
         <button
           type="button"
           aria-label={t('Close')}
@@ -50,7 +53,11 @@ export function Assistant({
           <Icon name="close" />
         </button>
       </div>
-      {isReady ? <Conversation connection={connection} selected={selected} onSelect={onSelect} /> : <Start />}
+      {model ? (
+        <Conversation connection={connection} model={model.id} selected={selected} onSelect={onSelect} />
+      ) : (
+        <Start />
+      )}
     </aside>
   );
 }
@@ -58,41 +65,49 @@ export function Assistant({
 function Start() {
   const t = useText();
   return (
-    <div className="flex flex-col gap-3">
-      <strong className="font-semibold">{t('Add your key to use AI')}</strong>
+    <div className="flex flex-1 flex-col items-start justify-center gap-3.5 overflow-y-auto px-6 py-7">
+      <strong className="text-xl font-semibold">{t('AI is not set up yet')}</strong>
       <p className="m-0">
         {t(
           'It can explain errors, write scenarios, build mocks and draft messages from this session. The rest of the app works without it.',
         )}
       </p>
-      <AiSetup />
+      <Link to="." search={{ settings: 'ai' }} className={buttonClass('primary')}>
+        {t('Set up AI')}
+      </Link>
+      <span className="text-sm text-mute">
+        {t('You choose the provider, your key and the model in Settings. Then you come back here.')}
+      </span>
     </div>
   );
 }
 
+const NOTHING: Exchange[] = [];
+
 function Conversation({
   connection,
+  model,
   selected,
   onSelect,
 }: {
   connection: ConnectionSnapshot;
+  model: string;
   selected: number | null;
   onSelect: (seq: number) => void;
 }) {
   const t = useText();
-  const settings = useSettings();
-  const { language, aiProvider: provider, localAddress } = settings;
-  const model = chosenModel(settings);
+  const { language, aiProvider: provider, localAddress } = useSettings();
+  const talk = useTalks((all) => all[connection.id]);
+  const exchanges = talk?.exchanges ?? NOTHING;
   const [text, setText] = useState('');
-  const [last, setLast] = useState<Exchange | null>(null);
   const [current, setCurrent] = useState<{ question: string; title: string; answer: string } | null>(null);
   const running = useRef<AbortController | null>(null);
   useEffect(() => () => running.current?.abort(), []);
   const names: Record<Ask, string> = {
-    explain: t('Explain the error'),
-    test: t('Write a test'),
-    mock: t('Build a mock'),
-    draft: t('Draft a message'),
+    explain: t('Explain error'),
+    test: t('Write test'),
+    mock: t('Build mock'),
+    draft: t('Draft message'),
   };
 
   const ask = useAction(async (question: string, shown: string) => {
@@ -106,7 +121,7 @@ function Conversation({
         question,
         context: context.text,
         language: language === 'es' ? 'Spanish' : 'English',
-        before: last && { question: last.question, answer: last.answer },
+        before: exchanges.at(-1) ?? null,
       });
       const options = {
         model,
@@ -126,46 +141,88 @@ function Conversation({
             );
       if (stop.signal.aborted) return;
       if (provider !== 'local') addTokens(provider, reply.tokens);
-      setLast({ question: shown, context, answer: reply.answer });
+      addExchange(connection.id, { question: shown, answer: reply.answer }, context);
       setText('');
     } finally {
       if (running.current === stop) setCurrent(null);
     }
   });
 
+  // The last question goes up until it reaches the top and stays there, so its answer is read from the start.
+  // It stops when the person scrolls.
+  const box = useRef<HTMLElement>(null);
+  const lastQuestion = useRef<HTMLDivElement>(null);
+  const follows = useRef(true);
+  const letGo = () => {
+    follows.current = false;
+  };
+  useLayoutEffect(() => {
+    if (!follows.current || !box.current) return;
+    // A problem is written under everything else.
+    if (ask.error) box.current.scrollTop = box.current.scrollHeight;
+    else if (lastQuestion.current) box.current.scrollTop = lastQuestion.current.offsetTop - 16;
+  }, [current, exchanges, ask.error]);
+  const start = (question: string, shown: string) => {
+    follows.current = true;
+    void ask.start(question, shown);
+  };
+
   return (
     <>
-      <div className="flex flex-wrap gap-1.5">
-        {(Object.keys(ASKS) as Ask[]).map((one) => (
-          <Button key={one} disabled={ask.busy} onClick={() => ask.start(ASKS[one], names[one])}>
-            {names[one]}
-          </Button>
+      <section
+        ref={box}
+        aria-label={t('Conversation')}
+        aria-live="polite"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, so the keyboard has to be able to reach it
+        tabIndex={0}
+        className="relative flex min-h-[160px] flex-1 flex-col gap-6 overflow-y-auto p-4 -outline-offset-2"
+        onWheel={letGo}
+        onTouchMove={letGo}
+        onKeyDown={letGo}
+        onPointerDown={letGo}
+      >
+        {exchanges.length === 0 && !current && !ask.error && (
+          <p className="m-auto max-w-[34ch] text-center text-mute">
+            {t('Ask something, or start with one of the buttons below.')}
+          </p>
+        )}
+        {exchanges.map((exchange, index) => (
+          <div
+            key={index}
+            ref={current || index < exchanges.length - 1 ? undefined : lastQuestion}
+            className="flex flex-col gap-3"
+          >
+            <Told exchange={exchange} connection={connection} onSelect={onSelect} />
+          </div>
         ))}
-      </div>
-      <div className="flex flex-col gap-3" aria-live="polite">
-        {current ? (
-          <>
+        {current && (
+          <div ref={lastQuestion} className="flex flex-col gap-3">
             <Asked text={current.question} />
             {current.title && <strong className="text-lg leading-snug font-semibold">{current.title}</strong>}
             <p className="m-0 whitespace-pre-wrap">{current.answer || t('Reading the session…')}</p>
-          </>
-        ) : (
-          last && <Told exchange={last} connection={connection} onSelect={onSelect} />
+          </div>
         )}
-      </div>
-      {current && (
-        <Button className="self-start" onClick={() => running.current?.abort()}>
-          {t('Stop')}
-        </Button>
-      )}
-      <Problem text={ask.error} />
-      <div className="mt-auto flex flex-col gap-3 border-t border-line pt-3">
-        <Shared connection={connection} selected={selected} last={last?.context ?? null} />
+        <Problem text={ask.error} />
+      </section>
+      <div className="flex shrink-0 flex-col gap-2.5 border-t border-line px-4 pt-3 pb-4">
+        <div className="flex flex-wrap gap-1.5">
+          {(Object.keys(ASKS) as Ask[]).map((one) => (
+            <button
+              key={one}
+              type="button"
+              disabled={ask.busy}
+              className="rounded-md border border-edge bg-panel px-2.5 py-1.5 text-sm hover:bg-raised"
+              onClick={() => start(ASKS[one], names[one])}
+            >
+              {names[one]}
+            </button>
+          ))}
+        </div>
         <form
           className="flex gap-2"
           onSubmit={(event) => {
             event.preventDefault();
-            if (text.trim()) void ask.start(text.trim(), text.trim());
+            if (text.trim() && !ask.busy) start(text.trim(), text.trim());
           }}
         >
           <input
@@ -175,21 +232,15 @@ function Conversation({
             value={text}
             onChange={(event) => setText(event.target.value)}
           />
-          <Button type="submit" look="primary" disabled={ask.busy || text.trim() === ''}>
-            {t('Ask')}
-          </Button>
+          {current ? (
+            <Button onClick={() => running.current?.abort()}>{t('Stop')}</Button>
+          ) : (
+            <Button type="submit" look="primary" disabled={text.trim() === ''}>
+              {t('Ask')}
+            </Button>
+          )}
         </form>
-        {provider === 'local' ? (
-          <span className="text-sm text-mute">{t('Local model: {name}', { name: model })}</span>
-        ) : (
-          <>
-            <CloudModel provider={provider} />
-            <KeyInUse provider={provider} />
-          </>
-        )}
-        <Link to="." search={{ settings: 'ai' }} className="self-start text-sm text-received underline">
-          {t('Change provider')}
-        </Link>
+        <Shared connection={connection} selected={selected} last={talk?.shared ?? null} />
       </div>
     </>
   );
@@ -228,7 +279,7 @@ function Shared({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="flex-1">
+        <span className="flex-1 text-mute">
           {last
             ? t('Messages shared: {n}. Secrets hidden: {hidden}.', {
                 n: last.messages,
@@ -236,12 +287,17 @@ function Shared({
               })
             : t('Each question shares the last messages of this session, without its secrets.')}
         </span>
-        <Button aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button
+          type="button"
+          aria-expanded={open}
+          className="py-1 text-received underline"
+          onClick={() => setOpen(!open)}
+        >
           {open ? t('Hide') : t('See what')}
-        </Button>
+        </button>
       </div>
       {open && context && (
-        <Text label={t('What is shared')} text={context.text} className="field max-h-[240px]" />
+        <Text label={t('What is shared')} text={context.text} className="field max-h-[140px]" />
       )}
     </div>
   );
@@ -283,19 +339,15 @@ function Told({
         </div>
       )}
       {answer.kind !== 'none' && answer.content.trim() !== '' && (
-        <>
-          <div className="overflow-hidden rounded-md border border-line">
-            <div className="border-b border-line bg-raised px-3 py-1.5 text-sm font-medium">
-              {titles[answer.kind]}
-            </div>
-            <Text
-              label={titles[answer.kind]}
-              text={answer.content}
-              className="max-h-[320px] bg-page p-3 font-mono text-sm"
-            />
+        <div className="overflow-hidden rounded-lg border border-line">
+          <div className="flex flex-wrap items-center gap-2 border-b border-line py-1.5 pr-1.5 pl-3">
+            <span className="flex-1 font-medium">{titles[answer.kind]}</span>
+            <Use answer={answer} connection={connection} />
           </div>
-          <Use answer={answer} connection={connection} />
-        </>
+          <pre className="m-0 bg-page p-3 font-mono text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {answer.content}
+          </pre>
+        </div>
       )}
     </>
   );
@@ -324,11 +376,11 @@ function Use({ answer, connection }: { answer: Answer; connection: ConnectionSna
   });
   const canSend = connection.proxy === null && connection.config.protocol !== 'sse';
   return (
-    <div className="flex flex-wrap items-center gap-3">
+    <>
       {kind === 'report' || (kind === 'message' && !canSend) ? (
         <CopyButton text={content} label={kind === 'report' ? t('Copy as bug report') : t('Copy')} />
       ) : (
-        <Button look="primary" disabled={act.busy} onClick={() => act.start()}>
+        <Button disabled={act.busy} onClick={() => act.start()}>
           {kind === 'scenario'
             ? t('Save scenario')
             : kind === 'mock'
@@ -336,10 +388,10 @@ function Use({ answer, connection }: { answer: Answer; connection: ConnectionSna
               : t('Put in the editor')}
         </Button>
       )}
-      <span className="min-w-0 flex-1 text-sm text-mute" role="status">
-        {done ? t('In the editor. Nothing was sent.') : t('Nothing happens until you press it.')}
+      <span role="status" className="basis-full text-sm text-mute empty:hidden">
+        {done && t('In the editor. Nothing was sent.')}
       </span>
       <Problem text={act.error} />
-    </div>
+    </>
   );
 }

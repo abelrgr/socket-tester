@@ -5,7 +5,7 @@ import { put } from '../lib/live.ts';
 import { PROTOCOLS, shortAddress } from '../lib/protocols.ts';
 import { useText } from '../lib/text.ts';
 import { Button } from '../ui/button.tsx';
-import { Choice, CopyButton, Panel, Problem, useAction } from '../ui/controls.tsx';
+import { Choice, CopyButton, Loading, Panel, Problem, useAction } from '../ui/controls.tsx';
 import { ConnectTabs, page, pageTitle } from './connect-tabs.tsx';
 
 type Rate = '1' | '10' | '1000';
@@ -18,9 +18,9 @@ export function TestServers() {
   const [chosen, setChosen] = useState('orders');
   const [rate, setRate] = useState<Rate>('1');
   const [fault, setFault] = useState<Fault>('none');
-  const load = useAction(async () => setServers(await api.testServers()));
+  const load = useAction(async (wait: boolean) => setServers(await api.testServers(wait)));
   useEffect(() => {
-    void load.start();
+    void load.start(false);
   }, [load.start]);
 
   const server = servers.find((one) => one.id === chosen);
@@ -55,6 +55,12 @@ export function TestServers() {
         </p>
       </div>
       <Problem text={load.error} />
+      {load.error && !server && (
+        <Button className="self-start" onClick={() => load.start(false)}>
+          {t('Try again')}
+        </Button>
+      )}
+      {!server && !load.error && <Loading text={t('Loading the test servers…')} />}
       {server && (
         <div className="flex flex-wrap items-start gap-6">
           <fieldset className="m-0 flex min-w-0 flex-[1_1_380px] flex-col gap-2 border-0 p-0">
@@ -142,8 +148,8 @@ export function TestServers() {
                   </code>
                   <CopyButton text="docker compose --profile brokers up -d" />
                 </div>
-                <Button className="self-start" disabled={load.busy} onClick={() => load.start()}>
-                  {t('Check again')}
+                <Button className="self-start" disabled={load.busy} onClick={() => load.start(true)}>
+                  {load.busy ? t('Checking…') : t('Check again')}
                 </Button>
               </>
             )}

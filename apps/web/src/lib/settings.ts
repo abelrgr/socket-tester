@@ -22,7 +22,7 @@ export interface Settings {
   /** The environment new connections take their variables from. */
   environment: string | null;
   aiProvider: AiProvider | 'local';
-  /** The one chosen for each provider. Without one there is no AI. */
+  /** The one saved for each provider. The person always chooses it, and without one there is no AI. */
   aiModels: Partial<Record<AiProvider, string>>;
   /** Ollama. The model is empty until one is chosen. */
   localAddress: string;
@@ -47,7 +47,7 @@ export const useSettings = create<Settings>()(
       timeoutMs: 10_000,
       environment: null,
       aiProvider: 'claude',
-      aiModels: { claude: 'claude-opus-5-6' },
+      aiModels: {},
       localAddress: 'http://localhost:11434',
       localModel: '',
       origins: {},

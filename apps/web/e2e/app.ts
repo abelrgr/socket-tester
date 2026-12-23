@@ -98,7 +98,7 @@ export async function startTestServer(page: Page, app: App, name: string, rate?:
 export const editor = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
 export const rows = (page: Page) => page.getByRole('grid', { name: 'Messages' }).getByRole('row');
 
-/** Puts a key of Anthropic in the panel, which first asks for the models of that key. */
+/** From the panel to Settings: a key of Anthropic, one of its models, save, and back. */
 export async function useClaudeKey(page: Page, key = `sk-ant-${'test'.repeat(5)}`) {
   await page.route('https://api.anthropic.com/v1/models**', (route) =>
     route.fulfill({
@@ -114,9 +114,17 @@ export async function useClaudeKey(page: Page, key = `sk-ant-${'test'.repeat(5)}
       },
     }),
   );
-  await page.getByLabel('Your Anthropic API key').fill(key);
-  await page.getByRole('button', { name: 'Use key' }).click();
-  await expect(page.getByLabel('Your Anthropic API key')).toHaveValue(`${'*'.repeat(16)}${key.slice(-4)}`);
+  await page.getByRole('link', { name: 'Set up AI' }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await settings.getByLabel('Your Anthropic API key').fill(key);
+  await settings.getByRole('button', { name: 'Use key' }).click();
+  await expect(settings.getByLabel('Your Anthropic API key')).toHaveValue(
+    `${'*'.repeat(16)}${key.slice(-4)}`,
+  );
+  await settings.getByText('Claude Opus 5.6', { exact: true }).click();
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(settings.getByText('Saved. The next question goes to Claude Opus 5.6.')).toBeVisible();
+  await settings.getByRole('button', { name: 'Close' }).click();
 }
 
 /** What Claude would answer, in the same pieces that its API sends. */

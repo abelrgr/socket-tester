@@ -27,7 +27,7 @@ export function Choice<T extends string>({
         {options.map(([key, text]) => (
           <label
             key={key}
-            className="cursor-pointer rounded-md border border-line bg-panel px-3 py-[7px] hover:bg-raised has-checked:border-received has-checked:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-received"
+            className="cursor-pointer rounded-md border border-edge bg-panel px-3 py-[7px] hover:bg-raised has-checked:border-received has-checked:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-received"
           >
             <input
               type="radio"
@@ -58,7 +58,7 @@ export function Toggle({
       aria-label={label}
       checked={on}
       onCheckedChange={onChange}
-      className="flex h-[26px] w-11 shrink-0 cursor-pointer rounded-full border border-line bg-page p-[3px] data-checked:justify-end data-checked:bg-received-fill"
+      className="flex h-[26px] w-11 shrink-0 cursor-pointer rounded-full border border-edge bg-page p-[3px] data-checked:justify-end data-checked:bg-received-fill"
     >
       <Switch.Thumb className="block size-[18px] rounded-full bg-ink data-checked:bg-on-received" />
     </Switch.Root>
@@ -226,6 +226,19 @@ export function Problem({ text }: { text: string | null }) {
   return (
     <p role="alert" className="m-0 text-bad">
       {t(text)}
+    </p>
+  );
+}
+
+/** For what can take a while to arrive. */
+export function Loading({ text }: { text: string }) {
+  return (
+    <p role="status" className="m-0 flex items-center gap-3 text-mute">
+      <span
+        aria-hidden="true"
+        className="size-5 shrink-0 motion-safe:animate-spin rounded-full border-2 border-line border-t-received"
+      />
+      {text}
     </p>
   );
 }

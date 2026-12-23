@@ -309,7 +309,9 @@ export function createApp({
       : fail(c, 404, 'NOT_FOUND', 'There is no such key.'),
   );
 
-  app.get('/api/test-servers', async (c) => c.json(await testServers.list(origin())));
+  app.get('/api/test-servers', async (c) =>
+    c.json(await testServers.list(origin(), c.req.query('wait') !== undefined)),
+  );
 
   const workspaceOf = (c: Context<HonoEnv>) => workspaces.for(c.get('identity').owner);
   app.get('/api/workspace', (c) => c.json(workspaceOf(c).view()));

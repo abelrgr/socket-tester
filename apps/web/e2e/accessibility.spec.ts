@@ -13,13 +13,15 @@ async function visit(page: Page, app: App, look: (name: string) => Promise<void>
   await page.getByRole('button', { name: 'Ask AI' }).click();
   await look('AI without a key');
   await useClaudeKey(page);
-  await page.getByRole('button', { name: 'Show the models' }).click();
-  await expect(page.getByRole('option')).toHaveCount(2);
+  await look('AI before the first question');
+  await page.getByRole('link', { name: 'Change in Settings' }).click();
+  await page.getByText('Claude Haiku 4.5', { exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Discard' })).toBeVisible();
   await look('models');
-  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
   const content = `rules:\n  - reply: ${'long '.repeat(80)}`;
   await answerWith(page, { title: 'Fine', answer: 'Yes.', basedOn: [2], kind: 'mock', name: 'x', content });
-  await page.getByRole('button', { name: 'Explain the error' }).click();
+  await page.getByRole('button', { name: 'Explain error' }).click();
   await page.getByRole('button', { name: 'See what' }).click();
   await expect(page.getByRole('button', { name: 'Create mock' })).toBeVisible();
   await look('AI');
@@ -90,8 +92,6 @@ for (const theme of ['signal', 'grove', 'dusk']) {
       await visit(page, app, async (name) => {
         const { violations } = await new AxeBuilder({ page })
           .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
-          // While its list is open, Base UI hides the rest from screen readers. Leaving with Tab closes it.
-          .disableRules(name === 'models' ? ['aria-hidden-focus'] : [])
           .analyze();
         for (const one of violations) found.push(`${name}: ${one.id} ${one.nodes[0]?.html.slice(0, 140)}`);
       });

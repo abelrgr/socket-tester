@@ -6,7 +6,8 @@
 
 /*
  * Each theme gives both sides of every color, and `color-scheme` picks one. "System" needs no code: the browser
- * follows the computer. Every pair was checked for contrast and for color blindness.
+ * follows the computer. Every pair was checked for contrast and for color blindness. `line` separates things and
+ * `edge` goes around what can be pressed, so in the dark it has to be easier to see.
  */
 :root,
 [data-theme="signal"] {
@@ -14,6 +15,7 @@
   --panel: light-dark(#ffffff, #181d25);
   --raised: light-dark(#e6ebf1, #212934);
   --line: light-dark(#cfd7e0, #2d3743);
+  --edge: light-dark(#cfd7e0, #64768c);
   --ink: light-dark(#16202c, #e8ecf2);
   --mute: light-dark(#526072, #9ba7b6);
   --sent: light-dark(#9c5200, #f2a65a);
@@ -29,6 +31,7 @@
   --panel: light-dark(#fdfefb, #161e1a);
   --raised: light-dark(#e3eadf, #202b25);
   --line: light-dark(#cad5c5, #2d3b33);
+  --edge: light-dark(#cad5c5, #617b6a);
   --ink: light-dark(#17211a, #e6eee8);
   --mute: light-dark(#526155, #9aaba0);
   --sent: light-dark(#5a48b8, #b7adff);
@@ -44,6 +47,7 @@
   --panel: light-dark(#ffffff, #1f1826);
   --raised: light-dark(#ede5f0, #2b2234);
   --line: light-dark(#dacfdf, #3b3046);
+  --edge: light-dark(#dacfdf, #7b6890);
   --ink: light-dark(#251a2b, #f0eaf4);
   --mute: light-dark(#675a6f, #ada0b8);
   --sent: light-dark(#7c5800, #ecc558);
@@ -70,6 +74,7 @@
   --color-panel: var(--panel);
   --color-raised: var(--raised);
   --color-line: var(--line);
+  --color-edge: var(--edge);
   --color-ink: var(--ink);
   --color-mute: var(--mute);
   --color-sent: var(--sent);

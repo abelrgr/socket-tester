@@ -118,3 +118,19 @@ test('guesses the protocol and explains what is missing', async ({ inside: page 
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveText('Write each header like Name: value.');
 });
+
+test('the test servers say that they are loading', async ({ inside: page, app }) => {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route('**/api/test-servers', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`${app.url}/test-servers`);
+  await expect(page.getByText('Loading the test servers…')).toBeVisible();
+  answer();
+  await expect(page.getByRole('button', { name: 'Start and connect' })).toBeVisible();
+  await expect(page.getByText('Loading the test servers…')).toHaveCount(0);
+});
